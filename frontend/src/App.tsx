@@ -1,8 +1,9 @@
 import { lazy, Suspense } from "react";
-import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Skeleton } from "@/components/ui";
 import { AppShell } from "@/layouts/AppShell";
+import { useAuth } from "@/store/auth";
 
 const page = (load: () => Promise<{ default: React.ComponentType }>) => {
   const C = lazy(load);
@@ -13,10 +14,23 @@ const page = (load: () => Promise<{ default: React.ComponentType }>) => {
   );
 };
 
+/** Every app page needs a signed-in user; otherwise go to /login and come back afterwards. */
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const user = useAuth((s) => s.user);
+  const { pathname, search } = useLocation();
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(pathname + search)}`} replace />;
+  return <>{children}</>;
+}
+
 const router = createBrowserRouter([
+  { path: "/login", element: page(() => import("@/pages/LoginPage")) },
   {
     path: "/",
-    element: <AppShell />,
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: page(() => import("@/pages/OverviewPage")) },
       { path: "sales", element: page(() => import("@/pages/SalesPage")) },

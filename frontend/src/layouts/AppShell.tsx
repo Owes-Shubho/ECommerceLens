@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getHealth } from "@/services/analytics";
 import { Outlet, useLocation } from "react-router-dom";
-import { Menu, Moon, Sun, SunMoon, X } from "lucide-react";
+import { LogOut, Menu, Moon, Sun, SunMoon, X } from "lucide-react";
+import { useAuth } from "@/store/auth";
 import { Button, StatusPill } from "@/components/ui";
 import { useTheme, type ThemeChoice } from "@/lib/theme";
 import { NAV_ITEMS } from "./nav";
@@ -14,6 +15,7 @@ const THEME_ICON = { system: SunMoon, light: Sun, dark: Moon };
 /** Sidebar at 1024px and wider (a drawer below), a page header, then the routed page up to content-max. */
 export function AppShell() {
   const { theme, setTheme } = useTheme();
+  const { user, logout } = useAuth();
   const ThemeIcon = THEME_ICON[theme];
   const { pathname } = useLocation();
   const [menu, setMenu] = useState(false);
@@ -49,6 +51,9 @@ export function AppShell() {
             </StatusPill>
             <Button variant="ghost" size="sm" icon={<ThemeIcon aria-hidden />} onClick={() => setTheme(NEXT[theme])} aria-label={`Theme: ${theme}. Switch to ${NEXT[theme]}`}>
               <span className="hidden capitalize sm:inline">{theme}</span>
+            </Button>
+            <Button variant="ghost" size="sm" icon={<LogOut aria-hidden />} onClick={logout} aria-label={`Sign out ${user ?? ""}`} title={`Signed in as ${user}`}>
+              <span className="hidden md:inline">Sign out</span>
             </Button>
           </div>
         </header>
