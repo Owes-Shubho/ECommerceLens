@@ -4,6 +4,7 @@ import { Button, ChartCard, DataTable, Field, type Column } from "@/components/u
 import { PageFilters } from "@/components/PageFilters";
 import { LoadingGrid } from "@/components/MiniTable";
 import { barTrace, Plot } from "@/charts/Plot";
+import { CategoryRaceCard, SunburstCard } from "@/charts/AdvancedCharts";
 import { useFiltered } from "@/hooks/useApi";
 import { downloadCsv } from "@/lib/csv";
 import { int, money, moneyExact, num1, pct } from "@/lib/format";
@@ -79,6 +80,11 @@ export default function ProductsPage() {
         <ChartCard title="Top 10 brands" subtitle={focus ?? "All categories"}>
           <Plot ariaLabel="Bar chart of net sales for the top 10 brands" data={[barTrace(data.brands.map((s) => s.key), data.brands.map((s) => s.netSales), "Net sales", "var(--series-1)")]} layout={{ margin: { l: 52, r: 16, t: 8, b: 96 }, yaxis: { tickprefix: "$", tickformat: "~s" }, xaxis: { tickangle: -35, automargin: true } }} />
         </ChartCard>
+      </div>
+
+      <div className="grid gap-space-6 xl:grid-cols-2">
+        <SunburstCard />
+        <CategoryRaceCard />
       </div>
 
       <div className="grid gap-space-3">

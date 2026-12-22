@@ -196,6 +196,16 @@ def create_app() -> Flask:
         q = parse(ForecastQuery, request.args.to_dict())
         return ok(run_forecast(q.granularity, q.model, q.horizon, q.category, q.channel))
 
+    @app.get("/analytics/<chart>")
+    def advanced_chart(chart: str):
+        """Advanced charts: geo (map), hierarchy (sunburst), discount-margin (regression), category-race (animation)."""
+        from analytics import advanced
+        fn = {"geo": advanced.geo, "hierarchy": advanced.hierarchy, "discount-margin": advanced.discount_vs_margin,
+              "category-race": advanced.category_race}.get(chart)
+        if fn is None:
+            raise ApiError(404, "not_found", f"No analytics view called '{chart}'.")
+        return ok(fn(parse(Filters, request.args.to_dict())))
+
     @app.get("/data/daily")
     def daily():
         """Daily net sales and order counts over the whole history (zeros filled), for forecasting."""

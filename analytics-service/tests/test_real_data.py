@@ -141,3 +141,16 @@ def test_parquet_loads_fast():
     t0 = time.perf_counter()
     load_parquet()
     assert time.perf_counter() - t0 < 5
+
+
+def test_advanced_chart_data(client):
+    g = data(client.get("/analytics/geo?range=All"))
+    assert {c["iso3"] for c in g["countries"]} == {"USA", "GBR", "DEU", "CAN", "AUS", "IND", "ARE"} and g["usStates"]
+    assert round(sum(c["netSales"] for c in g["countries"]), 2) == 177134263.74
+    h = data(client.get("/analytics/hierarchy?range=All"))
+    assert round(sum(r["netSales"] for r in h["rows"]), 2) == 177134263.74
+    r = data(client.get("/analytics/discount-margin?range=1Y"))
+    assert len(r["points"]) > 500 and r["fit"]["n"] == len(r["points"]) and r["fit"]["lo"][0] < r["fit"]["y"][0] < r["fit"]["hi"][0]
+    c = data(client.get("/analytics/category-race?range=1Y"))
+    assert c["step"] == "Month" and len(c["frames"]) == 12 and len(c["frames"][0]["categories"]) == 15
+    assert client.get("/analytics/nope").status_code == 404

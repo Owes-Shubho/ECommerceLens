@@ -15,7 +15,8 @@ export interface PlotProps {
   onClickPoint?: (point: { x: string | number; y: string | number; curve: number }) => void;
 }
 
-const CONFIG: Partial<Config> = { displayModeBar: false, responsive: true };
+// Map outlines ship with the app (public/topojson) so the map also works offline and on any host.
+const CONFIG: Partial<Config> = { displayModeBar: false, responsive: true, topojsonURL: `${import.meta.env.BASE_URL}topojson/` };
 
 function deepMerge<T extends Record<string, unknown>>(a: T, b: Record<string, unknown>): T {
   const out: Record<string, unknown> = { ...a };

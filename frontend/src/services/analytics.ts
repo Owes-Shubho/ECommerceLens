@@ -104,6 +104,23 @@ export interface AnomalyRow {
 export const getAnomalies = (metric: "orders" | "net", threshold: number, category: string, channel: string) =>
   flask<{ series: { t: string[]; y: number[] }; anomalies: AnomalyRow[] }>(`/ml/anomalies?${qs({}, { metric, threshold, category, channel })}`);
 
+/* ---------- Advanced charts (map, sunburst, regression, animated race) ---------- */
+export const getGeo = (f: Filters) =>
+  flask<{ period: Period; countries: { country: string; iso3: string; netSales: number; orders: number; aov: number; marginPct: number; returnRate: number; customers: number }[]; usStates: { state: string; netSales: number; orders: number }[] }>(`/analytics/geo?${qs(f)}`);
+
+export const getHierarchy = (f: Filters) =>
+  flask<{ period: Period; rows: { category: string; subcategory: string; brand: string; netSales: number; marginPct: number }[] }>(`/analytics/hierarchy?${qs(f)}`);
+
+export const getDiscountMargin = (f: Filters) =>
+  flask<{
+    period: Period;
+    points: { productId: string; name: string; category: string; discountPct: number; marginPct: number; orders: number }[];
+    fit: { slope: number; intercept: number; r2: number; pValue: number; n: number; x: number[]; y: number[]; lo: number[]; hi: number[] } | null;
+  }>(`/analytics/discount-margin?${qs(f)}`);
+
+export const getCategoryRace = (f: Filters) =>
+  flask<{ period: Period; step: "Month" | "Quarter"; frames: { period: string; categories: string[]; netSales: number[]; lines: number[]; cumulative: number[] }[] }>(`/analytics/category-race?${qs(f)}`);
+
 /* ---------- Which data the service is running on ---------- */
 export const getHealth = () => flask<{ status: string; orders: number; dataSource: "parquet" | "demo"; minDate: string; maxDate: string }>("/health");
 

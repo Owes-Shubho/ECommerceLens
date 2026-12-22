@@ -5,6 +5,7 @@ import { PageFilters } from "@/components/PageFilters";
 import { LoadingGrid, MiniTable } from "@/components/MiniTable";
 import { useTableToggle } from "@/components/TableToggle";
 import { barTrace, lineTrace, Plot } from "@/charts/Plot";
+import { DualAxisTrend, GeoMapCard, RegressionCard } from "@/charts/AdvancedCharts";
 import type { Granularity } from "@/data/aggregate";
 import { fmtDay, fmtMonth } from "@/data/dates";
 import { useFiltered } from "@/hooks/useApi";
@@ -69,6 +70,9 @@ export default function SalesPage() {
         )}
       </ChartCard>
 
+      <DualAxisTrend trend={data.trend} fmtT={fmtT} subtitle={`${period.label} · by ${g.toLowerCase()}`} />
+      <GeoMapCard />
+
       <div className="grid gap-space-6 lg:grid-cols-2">
         <ChartCard title="Net sales by channel" subtitle="With average order value">
           <Plot
@@ -99,6 +103,8 @@ export default function SalesPage() {
           />
         </ChartCard>
       </div>
+
+      <RegressionCard />
 
       <div className="grid gap-space-3">
         <h2 className="text-heading text-ink">Marketing channels</h2>
