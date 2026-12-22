@@ -27,6 +27,8 @@ class Config:
     LLM_MODELS = list(dict.fromkeys([LLM_MODEL, *LLM_FALLBACK_MODELS]))  # main first, no duplicates
     LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "45"))
     LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "2048"))
+    # Seconds to wait before retrying a rate-limited model once (0 = move to the fallback straight away).
+    LLM_RATE_LIMIT_WAIT_S = float(os.getenv("LLM_RATE_LIMIT_WAIT_S", "2"))
     # Reasoning ("thinking") mode: default (model decides), off, low, medium or high.
     LLM_REASONING = os.getenv("LLM_REASONING", "default").strip().lower()
     MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "60"))

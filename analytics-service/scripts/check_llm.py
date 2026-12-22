@@ -37,7 +37,7 @@ def main() -> int:
     print(f"\nAnswer: {r.text}")
     print(f"\nModel: {r.model} | {r.latency_ms} ms | tokens in/out: {r.prompt_tokens}/{r.completion_tokens}")
     if len(r.attempts) > 1:
-        print("Fallback used: " + " -> ".join(f"{a['model']} ({a.get('code', 'ok')})" for a in r.attempts))
+        print("Attempts: " + " -> ".join(f"{a['model']} ({a.get('code', 'ok')})" for a in r.attempts))
     return 0
 
 

@@ -21,6 +21,8 @@ def _http_error(status):
 def configured(monkeypatch):
     monkeypatch.setattr(Config, "OPENROUTER_API_KEY", "test-key")
     monkeypatch.setattr(Config, "LLM_MODELS", ["main-model", "backup-model"])
+    monkeypatch.setattr(Config, "LLM_RATE_LIMIT_WAIT_S", 2.0)
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)  # no real waiting in tests
 
 
 def test_not_configured(monkeypatch):
@@ -46,7 +48,8 @@ def test_falls_back_when_rate_limited(configured, monkeypatch):
     monkeypatch.setattr(llm, "_post", fake)
     r = llm.chat([{"role": "user", "content": "hi"}])
     assert r.text == "From backup" and r.model == "backup-model"
-    assert [a["model"] for a in r.attempts] == ["main-model", "backup-model"]
+    # main-model is tried twice (once more after the wait), then the backup answers
+    assert [a["model"] for a in r.attempts] == ["main-model", "main-model", "backup-model"]
     assert r.attempts[0]["code"] == "rate_limited"
 
 
@@ -91,3 +94,28 @@ def test_reasoning_off_is_sent(configured, monkeypatch):
 def test_status_endpoint_needs_no_key(client):
     body = client.get("/ai/llm/status").get_json()["data"]
     assert body["models"][0] == Config.LLM_MODEL and "configured" in body
+
+
+def test_rate_limited_model_retried_once_then_answers(configured, monkeypatch):
+    calls = []
+    def fake(payload, timeout):
+        calls.append(payload["model"])
+        if len(calls) == 1:
+            raise _http_error(429)
+        return _answer("Second try")
+    monkeypatch.setattr(llm, "_post", fake)
+    r = llm.chat([{"role": "user", "content": "hi"}])
+    assert r.text == "Second try" and calls == ["main-model", "main-model"]
+
+
+def test_no_wait_means_no_retry(configured, monkeypatch):
+    monkeypatch.setattr(Config, "LLM_RATE_LIMIT_WAIT_S", 0)
+    calls = []
+    def fake(payload, timeout):
+        calls.append(payload["model"])
+        if payload["model"] == "main-model":
+            raise _http_error(429)
+        return _answer()
+    monkeypatch.setattr(llm, "_post", fake)
+    llm.chat([{"role": "user", "content": "hi"}])
+    assert calls == ["main-model", "backup-model"]

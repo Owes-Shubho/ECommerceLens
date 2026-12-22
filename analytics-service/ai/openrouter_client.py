@@ -5,6 +5,9 @@ followed by LLM_FALLBACK_MODELS. A model is skipped and the next one tried when 
 times out, returns a server error or returns an empty answer. Errors that another model would not fix
 (a bad key, a bad request, a truncated answer) are raised straight away.
 
+A rate-limited model is retried once after LLM_RATE_LIMIT_WAIT_S seconds before moving on, because
+free models are often busy for only a few seconds at peak times.
+
 Only this module talks to the network; the rest of the AI layer calls chat() and gets an LLMResult back.
 """
 from __future__ import annotations
@@ -161,19 +164,25 @@ def chat(messages: list[dict], *, model: str | None = None, json_mode: bool = Fa
 
     attempts: list[dict] = []
     last: LLMError | None = None
+    wait = Config.LLM_RATE_LIMIT_WAIT_S
     for m in models:
-        try:
-            result = _call_one(m, messages, json_mode=json_mode, max_tokens=max_tokens,
-                               temperature=temperature, timeout=timeout)
-        except LLMError as e:
-            attempts.append({"model": m, "ok": False, "code": e.code, "message": str(e)})
-            last = e
-            if e.code not in RETRYABLE:
+        tries = 2 if wait > 0 else 1  # a rate-limited model gets one more chance after a short wait
+        for n in range(tries):
+            try:
+                result = _call_one(m, messages, json_mode=json_mode, max_tokens=max_tokens,
+                                   temperature=temperature, timeout=timeout)
+            except LLMError as e:
+                attempts.append({"model": m, "ok": False, "code": e.code, "message": str(e)})
+                last = e
+                if e.code == "rate_limited" and n + 1 < tries:
+                    time.sleep(wait)
+                    continue
                 break
-            continue
-        attempts.append({"model": m, "ok": True, "latencyMs": result.latency_ms})
-        result.attempts = attempts
-        return result
+            attempts.append({"model": m, "ok": True, "latencyMs": result.latency_ms})
+            result.attempts = attempts
+            return result
+        if last is not None and last.code not in RETRYABLE:
+            break
 
     assert last is not None
     raise LLMError(last.code, str(last), attempts)
