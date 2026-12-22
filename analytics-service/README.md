@@ -13,7 +13,8 @@ python -m data.cleaner        # build data/processed from data/raw (about 15 s, 
 python app.py                 # http://localhost:5001
 python scripts/check_llm.py   # test the OpenRouter key
 python scripts/benchmark_data.py  # query timings for the report
-pytest                        # 50 tests (13 need data/processed)
+python scripts/benchmark_llm.py   # 10-question accuracy benchmark of the AI assistant (live, ~30 free requests)
+pytest                        # all tests (the real-data ones need data/processed; AI tests use a scripted model)
 ```
 
 Production-style: `waitress-serve --port=5001 app:app` (Windows) or `gunicorn -w 2 -b 0.0.0.0:5001 app:app`.
@@ -32,8 +33,10 @@ Every success response is `{ "data": …, "meta": { "executionMs", "requestId", 
 | GET | `/analytics/compare` | filters + `dimension`, `a`, `b` |
 | GET | `/ml/forecast` | `granularity` (Daily, Weekly), `model` (baseline, lstm, gru), `horizon`, `category`, `channel` |
 | GET | `/ml/anomalies` | `metric` (orders, net), `threshold`, `category`, `channel` |
-| POST | `/ai/ask` | `{ "question": "...", "conversationId": "..." }` |
-| DELETE | `/ai/conversations/<id>` | |
+| POST | `/ai/ask` | `{ "question": "...", "conversationId": "..." }`: live 3-phase pipeline (LLM writes pandas code → sandbox runs it → LLM writes the answer, chart and caption) |
+| POST | `/ai/insights/<kind>` | `overview`, `trend` or `anomaly` preset report; `?refresh=1` to regenerate |
+| GET | `/ai/requests` | recent assistant requests with models, tokens, latency and outcome |
+| DELETE | `/ai/conversations/<id>` | reset the conversation memory (last 5 turns) |
 | GET | `/ai/guardrail-events` | |
 | GET | `/data/sources`, `/data/quality` (quality card), `/data/profile` (per-column profile with IQR outliers) | |
 | GET | `/data/schema` | `table` (orders, order_items, customers, products): types, unique and null counts, samples |
@@ -50,6 +53,6 @@ Response shapes match the frontend's types in `frontend/src/services/analytics.t
 - `analytics/` — one module per page, plus `storytelling.py` (computed insights)
 - `ml/` — `baseline.py` (real linear regression), `lstm.py` / `gru.py` (stand-ins with the final interface until the PyTorch models from Phase 20), `evaluation.py` (MAE, RMSE, MAPE, R²), `inference.py` (chronological 70/15/15 split), `anomaly.py`
 - `guardrails/` — input, privacy, schema, query, execution and output guards, plus `audit.py`
-- `ai/` — `orchestrator.py` (guardrails → plan → validated execution → answer from the result), `model_router.py`, `token_manager.py`, `schema_retriever.py`, `context_manager.py`, `prompt_builder.py`, `openrouter_client.py` (used once `OPENROUTER_API_KEY` is set in Phase 11)
+- `ai/` — `orchestrator.py` (the 3-phase pipeline), `prompts.py` (schema-aware prompts with synonyms), `sandbox.py` (AST-checked, restricted execution of the model's code), `memory.py` (last 5 turns), `insights.py` (preset reports), `openrouter_client.py` (models, retry and fallback). See [`docs/llm-pipeline.md`](../docs/llm-pipeline.md). `model_router.py`, `token_manager.py`, `schema_retriever.py`, `context_manager.py`, `prompt_builder.py` belong to the earlier rule-based planner and are no longer used by `/ai/ask`.
 
 Not built yet: `data/parquet.py`, `versioning.py` (Phase 25) and `reporting/` (Phase 26).

@@ -58,11 +58,17 @@ def test_falls_back_on_empty_answer(configured, monkeypatch):
     assert llm.chat([{"role": "user", "content": "hi"}]).text == "ok"
 
 
-def test_truncated_answer_is_an_error(configured, monkeypatch):
+def test_truncated_answer_moves_to_the_next_model(configured, monkeypatch):
+    monkeypatch.setattr(llm, "_post", lambda p, t: _answer("partial", finish="length") if p["model"] == "main-model" else _answer("full"))
+    r = llm.chat([{"role": "user", "content": "hi"}])
+    assert r.text == "full" and r.attempts[0]["code"] == "truncated"
+
+
+def test_truncated_everywhere_is_an_error(configured, monkeypatch):
     monkeypatch.setattr(llm, "_post", lambda p, t: _answer("partial", finish="length"))
     with pytest.raises(llm.LLMError) as e:
         llm.chat([{"role": "user", "content": "hi"}])
-    assert e.value.code == "truncated" and len(e.value.attempts) == 1  # not retried
+    assert e.value.code == "truncated" and len(e.value.attempts) == 2
 
 
 def test_bad_key_is_not_retried(configured, monkeypatch):

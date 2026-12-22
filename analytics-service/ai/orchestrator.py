@@ -1,165 +1,220 @@
-"""AI orchestrator: guardrails → intent and schema mapping → JSON query plan → validated, guarded execution →
-answer built only from the result. Same behaviour as frontend/src/ai/demoAssistant.ts, but server-side.
-A rule-based planner stands in for the OpenRouter model until Phase 11; everything around it is real."""
+"""The 3-phase Text-to-Code pipeline (Task B2), live on the configured OpenRouter model.
+
+    question ─► guardrails ─► Phase 1: the LLM writes pandas code (schema-aware prompt + last 5 turns)
+                                 │
+                                 ▼
+                         Phase 2: the sandbox runs the code on the real data
+                                 │  fails? → send the error back to the LLM once, run the fixed code
+                                 ▼
+                         Phase 3: the LLM writes the Markdown answer, picks a chart and a caption
+                                   from the result only
+
+Every LLM call is validated (empty answer, truncated answer, timeout, invalid JSON) and logged with
+its model, tokens and latency. Nothing is simulated: without an API key the endpoint says so.
+"""
 from __future__ import annotations
 
+import json
 import re
+import threading
 import time
-import zlib
+import uuid
+from collections import deque
+from datetime import datetime, timezone
 
-from guardrails import audit, execution_guard, input_guard, output_guard, pii_guard, query_guard, schema_guard
 from data.loader import get_dataset
+from guardrails import audit, input_guard, pii_guard
 
-from . import context_manager, model_router, prompt_builder, schema_retriever, token_manager
-from .formatting import DIM_LABEL, METRIC_LABEL, MONEY_METRICS, fmt_metric, fmt_month
+from . import memory, openrouter_client as llm, prompts
+from .sandbox import SandboxError, SandboxResult, run_code
 
-AGG_FOR = {"orders": "count", "aov": "avg", "rating": "avg", "margin": "rate", "return_rate": "rate", "net_sales": "sum", "profit": "sum"}
-FOLLOW_UP = re.compile(r"^(what about|and|how about|only|now|same|just|for|in)\b", re.I)
-
-
-def _year(q: str) -> str | None:
-    m = re.search(r"\b(202[1-5])\b", q)
-    if m:
-        return m.group(1)
-    if re.search(r"this year|last 12|past year", q, re.I):
-        return "2025"
-    if re.search(r"last year|previous year", q, re.I):
-        return "2024"
-    return None
+CHART_TYPES = {"bar", "line", "scatter", "table", "none"}
+_log: deque = deque(maxlen=500)
+_log_lock = threading.Lock()
 
 
-def _sim_latency(question: str, tier: str, repaired: bool) -> int:
-    """Model latency is simulated until a real model is called (deterministic per question)."""
-    jitter = (zlib.crc32(question.encode()) % 1000) / 1000
-    return round((2400 if tier == "reasoning" else 900) + jitter * 900 + (700 if repaired else 0))
+class PipelineError(Exception):
+    """A step failed in a way the user should see. `code` is a short machine-readable reason."""
+
+    def __init__(self, code: str, message: str, calls: list[dict] | None = None):
+        super().__init__(message)
+        self.code = code
+        self.calls = calls or []
 
 
-def _blocked(question: str, block) -> dict:
-    audit.record(block.rule, "blocked", question)
+# ---------------------------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------------------------
+def parse_json(text: str) -> dict:
+    """Read a JSON object from a model reply, also when it is wrapped in ``` fences or prose."""
+    t = text.strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", t, re.S)
+    if fence:
+        t = fence.group(1)
+    try:
+        out = json.loads(t)
+    except json.JSONDecodeError:
+        start, end = t.find("{"), t.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        out = json.loads(t[start:end + 1])
+    if not isinstance(out, dict):
+        raise json.JSONDecodeError("not an object", t, 0)
+    return out
+
+
+def _call(stage: str, messages: list[dict], calls: list[dict], max_tokens: int | None = None) -> dict:
+    """One LLM call in JSON mode; records it in `calls` and returns the parsed JSON."""
+    try:
+        r = llm.chat(messages, json_mode=True, max_tokens=max_tokens, temperature=0.1)
+    except llm.LLMError as e:
+        calls.append({"stage": stage, "ok": False, "error": e.code, "attempts": e.attempts})
+        msg = {
+            "rate_limited": "The AI models are busy right now (rate limited). Wait a minute and try again.",
+            "timeout": "The AI model did not answer in time. Try again, or ask a simpler question.",
+            "truncated": "The AI model's answer was cut off (token limit). Ask a narrower question.",
+            "empty": "The AI model returned an empty answer. Try again.",
+            "auth": "The OpenRouter API key was rejected. Check OPENROUTER_API_KEY in analytics-service/.env.",
+        }.get(e.code, f"The AI model call failed: {e}")
+        raise PipelineError(f"llm_{e.code}", msg, calls) from e
+    entry = {"stage": stage, "ok": True, "model": r.model, "promptTokens": r.prompt_tokens, "completionTokens": r.completion_tokens,
+             "latencyMs": r.latency_ms, "attempts": r.attempts}
+    calls.append(entry)
+    try:
+        return parse_json(r.text)
+    except json.JSONDecodeError as e:
+        entry["ok"] = False
+        entry["error"] = "invalid_json"
+        raise PipelineError("llm_invalid_json", "The AI model did not reply in the expected format. Try asking again.", calls) from e
+
+
+def tables() -> dict:
+    ds = get_dataset()
+    t = {"orders": ds.orders, "customers": ds.customers, "products": ds.products}
+    if ds.items is not None:
+        t["order_items"] = ds.items
+    return t
+
+
+def pick_chart(res: SandboxResult, suggested: dict | None) -> dict:
+    """Use the model's chart if its columns exist; otherwise choose one from the result's shape."""
+    if res.kind == "value" or not res.rows:
+        return {"type": "none", "x": "", "y": ""}
+    cols = res.columns
+    s = suggested or {}
+    t = str(s.get("type", "")).lower()
+    if t in CHART_TYPES and (t in ("table", "none") or (s.get("x") in cols and s.get("y") in cols)):
+        return {"type": t, "x": s.get("x", "") or "", "y": s.get("y", "") or ""}
+    sample = res.rows[0]
+    numeric = [c for c in cols if isinstance(sample.get(c), (int, float)) and not isinstance(sample.get(c), bool)]
+    labels = [c for c in cols if c not in numeric]
+    if not numeric:
+        return {"type": "table", "x": "", "y": ""}
+    if labels:
+        x = labels[0]
+        periodic = all(re.fullmatch(r"\d{4}(-\d{2})?(-\d{2})?|\d{4}Q\d", str(r.get(x, ""))) for r in res.rows[:20])
+        return {"type": "line" if periodic and len(res.rows) > 2 else "bar", "x": x, "y": numeric[0]}
+    if len(numeric) >= 2:
+        return {"type": "scatter", "x": numeric[0], "y": numeric[1]}
+    return {"type": "table", "x": "", "y": ""}
+
+
+def _record(entry: dict) -> None:
+    with _log_lock:
+        _log.append(entry)
+
+
+def requests_log(limit: int = 200) -> list[dict]:
+    with _log_lock:
+        return list(_log)[-limit:]
+
+
+def _summary(calls: list[dict]) -> dict:
+    ok = [c for c in calls if c.get("model")]
     return {
-        "text": block.message, "guard": "blocked", "guardRule": block.rule, "model": "fast",
-        "tokensBaseline": token_manager.baseline_tokens(question), "tokensOptimized": token_manager.estimate(question) + 120,
-        "latencyMs": 60, "costUsd": 0.0, "intent": "blocked",
+        "calls": calls,
+        "models": sorted({c["model"] for c in ok}),
+        "promptTokens": sum(c["promptTokens"] for c in ok),
+        "completionTokens": sum(c["completionTokens"] for c in ok),
+        "totalTokens": sum(c["promptTokens"] + c["completionTokens"] for c in ok),
+        "llmLatencyMs": sum(c["latencyMs"] for c in ok),
     }
 
 
+# ---------------------------------------------------------------------------------------------
+# The pipeline
+# ---------------------------------------------------------------------------------------------
 def ask(question: str, conversation_id: str | None = None) -> dict:
-    t0 = time.perf_counter()
+    """Answer one question. Always returns a dict with status answered, blocked or error."""
     q = question.strip()
+    t0 = time.perf_counter()
+    base = {"id": uuid.uuid4().hex[:12], "question": q, "conversationId": conversation_id,
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+
     block = input_guard.check(q) or pii_guard.check(q)
     if block:
-        return _blocked(q, block)
+        audit.record(block.rule, "blocked", q)
+        out = {**base, "status": "blocked", "guard": {"outcome": "blocked", "rule": block.rule}, "answer": block.message,
+               "llm": _summary([]), "elapsedMs": round((time.perf_counter() - t0) * 1000), "memoryTurns": len(memory.turns(conversation_id))}
+        _record(out)
+        return out
+    if not llm.is_configured():
+        raise PipelineError("llm_not_configured", "The AI assistant needs an OpenRouter API key: set OPENROUTER_API_KEY in analytics-service/.env and restart.")
 
-    prev = context_manager.get(conversation_id)
-    metric = schema_guard.pick_metric(q)
-    dim_hit = schema_guard.pick_dimension(q)
-    dim = dim_hit.dimension if dim_hit else None
-    repaired = f'"{dim_hit.repaired_from}" is not a column; Lens used {dim} instead.' if dim_hit and dim_hit.repaired_from else None
-    follow_up = bool(prev) and (bool(FOLLOW_UP.search(q)) or (not metric and not dim and schema_guard.has_scope(q)))
-    if not metric and follow_up:
-        metric = prev["metric"]
-    if not dim and follow_up and prev["group_by"]:
-        dim = prev["group_by"][0]
-
-    if not metric and not dim:
-        tokens = token_manager.estimate(q) + 380
-        return {
-            "text": "I can answer questions about sales, profit, margin, orders, average order value, return rate and ratings, broken down by category, channel, region, segment, country, payment or marketing channel, or over time.",
-            "guard": "passed", "model": "fast", "tokensBaseline": token_manager.baseline_tokens(q), "tokensOptimized": tokens,
-            "latencyMs": _sim_latency(q, "fast", False), "costUsd": model_router.cost("fast", tokens), "intent": "help",
-        }
-    metric = metric or "net_sales"
-
-    filters = [dict(f) for f in prev["filters"]] if follow_up and prev else []
-    for col, val in schema_guard.value_filters(q, dim):
-        filters = [f for f in filters if f["column"] != col] + [{"column": col, "op": "=", "value": val}]
-    year = _year(q)
-    if year:
-        filters = [f for f in filters if f["column"] != "order_date"] + [{"column": "order_date", "op": "between", "value": [f"{year}-01-01", f"{year}-12-31"]}]
-
-    ranking = bool(re.search(r"\btop\b|best|highest|most|largest|biggest|lowest|worst|least", q, re.I))
-    asc = bool(re.search(r"lowest|worst|least|smallest", q, re.I))
-    limit_m = re.search(r"\btop (\d+)", q, re.I)
-    trend = dim == "month"
-    raw = {
-        "intent": "trend" if trend else ("ranking" if ranking else "group") if dim else "total",
-        "metric": metric, "aggregation": AGG_FOR[metric], "group_by": [dim] if dim else [], "filters": filters,
-    }
-    if dim and not trend:
-        raw["order"] = "asc" if asc else "desc"
-    if dim == "product_id" or limit_m:
-        raw["limit"] = int(limit_m.group(1)) if limit_m else 5
-
+    calls: list[dict] = []
+    retried = False
+    code: str | None = None
     try:
-        plan = query_guard.validate(raw)
-    except query_guard.PlanRejected as e:
-        audit.record("Query Guard: invalid plan", "blocked", q)
-        return {**_blocked(q, input_guard.Block("Query Guard: invalid plan", str(e))), "intent": "invalid"}
+        # Phase 1: code generation
+        messages = [{"role": "system", "content": prompts.code_system_prompt()}, *memory.as_messages(conversation_id), {"role": "user", "content": q}]
+        gen = _call("generate_code", messages, calls)
 
-    tier = model_router.route(plan.intent, len(plan.filters))
-    columns = schema_retriever.relevant_columns(metric, dim, [f.column for f in plan.filters])
-    prompt = prompt_builder.build(q, columns, prev)
-    tokens = token_manager.optimized_tokens(q, columns, len(plan.filters), follow_up)
-    plan_json = plan.model_dump(exclude_none=True)
-    context_manager.put(conversation_id, plan_json)
-    if repaired:
-        audit.record("Schema Guard: unknown column", "repaired", q)
+        if not gen.get("needs_data", True) or not str(gen.get("code", "")).strip():
+            answer = str(gen.get("answer") or "I can answer questions about orders, revenue, profit, customers, products, delivery and returns.")
+            turns = memory.add(conversation_id, {"question": q, "answer": answer})
+            audit.record("Input Guard", "passed", q)
+            out = {**base, "status": "answered", "guard": {"outcome": "passed", "rule": None}, "answer": answer, "plan": None, "code": None,
+                   "result": None, "chart": {"type": "none", "x": "", "y": ""}, "caption": "", "retried": False,
+                   "llm": _summary(calls), "memoryTurns": turns, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+            _record(out)
+            return out
 
-    result, source_rows, exec_ms = execution_guard.run(plan)
-    meta = {
-        "guard": "repaired" if repaired else "passed", "guardRule": "Schema Guard: unknown column" if repaired else None,
-        "repairedNote": repaired, "plan": plan_json, "intent": plan.intent, "model": tier,
-        "tokensBaseline": token_manager.baseline_tokens(q), "tokensOptimized": tokens,
-        "latencyMs": _sim_latency(q, tier, bool(repaired)), "costUsd": model_router.cost(tier, tokens),
-        "execution": {"ms": round(exec_ms, 1), "sourceRows": source_rows, "resultRows": len(result), "promptMessages": len(prompt)},
-    }
-    scope = ", ".join(f["value"] if f["op"] == "=" else f["value"][0][:4] for f in plan_json["filters"])
-    scope_text = f" ({scope})" if scope else ""
-    if result.empty:
-        return {**meta, "text": f"No orders match{scope_text}. Try a wider filter."}
+        code, plan = str(gen["code"]).strip(), str(gen.get("plan", "")).strip()
 
-    label = METRIC_LABEL[metric]
-    is_money = metric in MONEY_METRICS
-    if trend:
-        hi = result.loc[result["value"].idxmax()]
-        lo = result.loc[result["value"].idxmin()]
-        first, last = result["value"].iloc[0], result["value"].iloc[-1]
-        text = (f"Monthly {label}{scope_text} peaked in **{fmt_month(hi.key)}** at {fmt_metric(metric, hi.value)} and was lowest in "
-                f"{fmt_month(lo.key)} ({fmt_metric(metric, lo.value)}). From the first to the last month it moved from "
-                f"{fmt_metric(metric, first)} to {fmt_metric(metric, last)}.")
-        reply = {**meta, "text": text, "chart": {"kind": "line", "x": result["key"].tolist(), "y": result["value"].astype(float).tolist(), "label": label, "isMoney": is_money}}
-    elif not dim:
-        r = result.iloc[0]
-        reply = {**meta, "text": f"Total {label}{scope_text}: **{fmt_metric(metric, r.value)}** across {int(r.orders):,} orders."}
-    else:
-        names = get_dataset().products.set_index("product_id")["product_name"] if dim == "product_id" else None
-        name = (lambda k: names.get(k, k)) if names is not None else (lambda k: k)
-        top = result.iloc[0]
-        text = f"**{name(top.key)}** has the {'lowest' if asc else 'highest'} {label}{scope_text} at {fmt_metric(metric, top.value)}"
-        if len(result) > 1:
-            second = result.iloc[1]
-            text += f", {'below' if asc else 'ahead of'} {name(second.key)} ({fmt_metric(metric, second.value)})."
-        else:
-            text += "."
-        if not ranking and len(result) > 2:
-            last = result.iloc[-1]
-            text += f" The {DIM_LABEL[dim]} with the {'highest' if asc else 'lowest'} {label} is {name(last.key)} at {fmt_metric(metric, last.value)}."
-        dl = DIM_LABEL[dim]
-        reply = {
-            **meta, "text": text,
-            "table": {
-                "columns": [{"key": "name", "label": dl[0].upper() + dl[1:]}, {"key": "value", "label": label[0].upper() + label[1:], "align": "right"}, {"key": "orders", "label": "Orders", "align": "right"}],
-                "rows": [{"name": name(r.key), "value": fmt_metric(metric, r.value), "orders": f"{int(r.orders):,}"} for r in result.itertuples()],
-            },
-        }
-        if len(result) <= 15:
-            reply["chart"] = {"kind": "bar", "x": [name(k) for k in result["key"]], "y": result["value"].astype(float).tolist(), "label": label, "isMoney": is_money}
+        # Phase 2: run in the sandbox, with one automatic repair
+        try:
+            res = run_code(code, tables())
+        except SandboxError as first:
+            retried = True
+            audit.record(f"Execution Guard: {first.kind}", "repaired", q)
+            messages += [{"role": "assistant", "content": json.dumps({"needs_data": True, "plan": plan, "code": code})},
+                         {"role": "user", "content": prompts.fix_prompt(str(first))}]
+            fixed = _call("fix_code", messages, calls)
+            code, plan = str(fixed.get("code", "")).strip(), str(fixed.get("plan", plan)).strip()
+            try:
+                res = run_code(code, tables())
+            except SandboxError as second:
+                raise PipelineError(f"code_{second.kind}", f"The generated code failed twice. Last error: {second}", calls) from second
 
-    # Output Guard: numbers in the answer must come from the result.
-    allowed = {fmt_metric(metric, float(v)) for v in result["value"]} | {f"{int(o):,}" for o in result["orders"]}
-    untraceable = output_guard.untraceable_numbers(reply["text"], allowed)
-    reply["traceable"] = not untraceable
-    if untraceable:
-        audit.record("Output Guard: untraceable number", "flagged", q)
-    reply["serverMs"] = round((time.perf_counter() - t0) * 1000, 1)
-    return reply
+        # Phase 3: answer, chart and caption from the result
+        fmt = _call("write_answer", [{"role": "system", "content": prompts.ANSWER_SYSTEM},
+                                     {"role": "user", "content": prompts.answer_user_prompt(q, plan, code, res.preview())}], calls)
+        answer = str(fmt.get("answer", "")).strip()
+        if not answer:
+            raise PipelineError("llm_empty", "The AI model returned an empty answer. Try again.", calls)
+        chart = pick_chart(res, fmt.get("chart") if isinstance(fmt.get("chart"), dict) else None)
+        caption = str(fmt.get("caption", "")).strip()
+
+        turns = memory.add(conversation_id, {"question": q, "plan": plan, "code": code, "answer": answer})
+        audit.record("All guardrails", "repaired" if retried else "passed", q)
+        out = {**base, "status": "answered", "guard": {"outcome": "repaired" if retried else "passed", "rule": None}, "answer": answer,
+               "plan": plan, "code": code, "result": res.to_json(), "chart": chart, "caption": caption, "retried": retried,
+               "llm": _summary(calls), "memoryTurns": turns, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+        _record(out)
+        return out
+    except PipelineError as error:
+        out = {**base, "status": "error", "guard": {"outcome": "passed", "rule": None}, "error": {"code": error.code, "message": str(error)},
+               "answer": str(error), "retried": retried, "code": code, "llm": _summary(error.calls or calls),
+               "memoryTurns": len(memory.turns(conversation_id)), "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+        _record(out)
+        return out

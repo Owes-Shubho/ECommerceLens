@@ -21,6 +21,9 @@ import pandas as pd
 
 from config import Config
 
+# Copy-on-write: derived frames never share writable memory with the loaded tables, so nothing
+# (including LLM-written code in the sandbox) can change the data by accident.
+pd.set_option("mode.copy_on_write", True)
 log = logging.getLogger("analytics.data")
 TABLES = ("orders", "order_items", "customers", "products")
 

@@ -30,10 +30,10 @@ class Config:
     OPENROUTER_APP_URL = os.getenv("OPENROUTER_APP_URL", "")
     # LLM models, tried in order: the main model first, then each fallback (comma-separated).
     LLM_MODEL = os.getenv("LLM_MODEL", "google/gemma-4-31b-it:free")
-    LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "openrouter/free").split(",") if m.strip()]
+    LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "nvidia/nemotron-3-ultra-550b-a55b:free,openrouter/free").split(",") if m.strip()]
     LLM_MODELS = list(dict.fromkeys([LLM_MODEL, *LLM_FALLBACK_MODELS]))  # main first, no duplicates
     LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "45"))
-    LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "2048"))
+    LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "4096"))  # includes reasoning tokens on thinking models
     # Seconds to wait before retrying a rate-limited model once (0 = move to the fallback straight away).
     LLM_RATE_LIMIT_WAIT_S = float(os.getenv("LLM_RATE_LIMIT_WAIT_S", "2"))
     # Reasoning ("thinking") mode: default (model decides), off, low, medium or high.

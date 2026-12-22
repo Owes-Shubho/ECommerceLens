@@ -3,7 +3,8 @@
 The model list comes from Config.LLM_MODELS: the main model (LLM_MODEL, Gemma 4 31B free by default)
 followed by LLM_FALLBACK_MODELS. A model is skipped and the next one tried when it is rate limited,
 times out, returns a server error or returns an empty answer. Errors that another model would not fix
-(a bad key, a bad request, a truncated answer) are raised straight away.
+(a bad key, a bad request) are raised straight away. A truncated answer moves on to the next model,
+because reasoning models can spend the whole token budget thinking.
 
 A rate-limited model is retried once after LLM_RATE_LIMIT_WAIT_S seconds before moving on, because
 free models are often busy for only a few seconds at peak times.
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field
 from config import Config
 
 # Error codes that are worth retrying on the next model in the list.
-RETRYABLE = {"rate_limited", "provider_error", "timeout", "empty"}
+RETRYABLE = {"rate_limited", "provider_error", "timeout", "empty", "truncated"}
 
 
 class NotConfigured(RuntimeError):

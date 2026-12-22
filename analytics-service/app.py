@@ -205,13 +205,37 @@ def create_app() -> Flask:
     # ---------- AI ----------
     @app.post("/ai/ask")
     def ask():
-        from ai.orchestrator import ask as run
+        """Live 3-phase pipeline: the LLM writes pandas code, the sandbox runs it, the LLM writes the answer."""
+        from ai.orchestrator import PipelineError, ask as run
         body = parse(AskBody, request.get_json(silent=True) or {})
-        return ok(run(body.question, body.conversationId))
+        try:
+            return ok(run(body.question, body.conversationId))
+        except PipelineError as e:
+            raise ApiError(503, e.code, str(e)) from e
+
+    @app.post("/ai/insights/<kind>")
+    def insights(kind: str):
+        """Preset reports: overview, trend, anomaly. Add ?refresh=1 to regenerate the narrative."""
+        from ai.insights import KINDS, report
+        from ai.orchestrator import PipelineError
+        if kind not in KINDS:
+            raise ApiError(404, "not_found", f"Unknown report '{kind}'. Use one of: {', '.join(KINDS)}.")
+        try:
+            return ok(report(kind, refresh=request.args.get("refresh") in ("1", "true")))
+        except PipelineError as e:
+            raise ApiError(503 if e.code == "llm_not_configured" else 502, e.code, str(e)) from e
+
+    @app.get("/ai/requests")
+    def ai_requests():
+        """Recent assistant requests with models, tokens, latency and outcome (for the AI observatory)."""
+        from ai.orchestrator import requests_log
+        return ok(requests_log())
 
     @app.delete("/ai/conversations/<conversation_id>")
     def clear_conversation(conversation_id: str):
-        from ai import context_manager
+        """Reset button: forget the conversation's last 5 turns."""
+        from ai import context_manager, memory
+        memory.clear(conversation_id)
         context_manager.clear(conversation_id)
         return ok({"cleared": conversation_id})
 
