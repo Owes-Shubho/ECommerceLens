@@ -27,7 +27,7 @@ export function PeriodNote({ label, prevLabel }: { label: string; prevLabel?: st
   return (
     <p className="-mt-space-3 text-body-sm text-ink-subtle">
       Showing <span className="font-medium text-ink-muted">{label}</span>
-      {prevLabel ? `, compared ${prevLabel.replace("vs ", "with the ")}` : ""}. Demo data.
+      {prevLabel ? `, compared ${prevLabel.replace("vs ", "with the ")}` : ""}.
     </p>
   );
 }

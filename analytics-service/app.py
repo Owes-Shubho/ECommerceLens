@@ -196,6 +196,14 @@ def create_app() -> Flask:
         q = parse(ForecastQuery, request.args.to_dict())
         return ok(run_forecast(q.granularity, q.model, q.horizon, q.category, q.channel))
 
+    @app.get("/data/daily")
+    def daily():
+        """Daily net sales and order counts over the whole history (zeros filled), for forecasting."""
+        from ml.features import daily_series
+        f = parse(Filters, request.args.to_dict())
+        d = daily_series(region=f.region, channel=f.channel, category=f.category, segment=f.segment)
+        return ok([{"t": t, "net": round(float(n), 2), "orders": int(o)} for t, n, o in zip(d["t"], d["net"], d["orders"])])
+
     @app.get("/ml/anomalies")
     def anomalies():
         from ml.anomaly import find_anomalies

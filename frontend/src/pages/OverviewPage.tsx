@@ -52,7 +52,7 @@ export default function OverviewPage() {
           subtitle={period.label}
           legend={[{ label: "Net sales", color: "var(--series-1)" }, { label: "Profit", color: "var(--series-2)" }]}
           actions={trendT.actions}
-          footnote="Net sales exclude cancelled and returned orders."
+          footnote="Net sales = gross − discount + tax + shipping, for every order status (as in the source data)."
         >
           {trendT.table ? (
             <MiniTable rows={data.trend.map((p) => [fmtT(p.t), money(p.netSales), money(p.profit), int(p.orders)])} head={["Period", "Net sales", "Profit", "Orders"]} />

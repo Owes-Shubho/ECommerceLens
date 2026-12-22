@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ChartCard, DataTable, Field, KpiCard, SegmentedControl, StatusPill, type Column } from "@/components/ui";
 import { KpiRow } from "@/components/Panel";
 import { lineTrace, Plot } from "@/charts/Plot";
@@ -7,36 +8,13 @@ import { fmtDay } from "@/data/dates";
 import { ALL } from "@/data/filters";
 import { downloadCsv } from "@/lib/csv";
 import { int, money, pct } from "@/lib/format";
-import { detectAnomalies, type Anomaly, type Severity } from "@/ml/anomaly";
-import { dailySeries } from "@/services/analytics";
-import { demoDb } from "@/services/demoDb";
+import { type Anomaly, type Severity } from "@/ml/anomaly";
+import { getAnomalies } from "@/services/analytics";
+import { LoadingGrid } from "@/components/MiniTable";
 import { Button } from "@/components/ui";
 
 type Metric = "orders" | "net";
 const SEV_LABEL: Record<Severity, string> = { critical: "Critical", serious: "Serious", warning: "Warning" };
-
-/** The category whose share of the day moved most compared with the 28 days before: a likely driver. */
-function driver(day: string, direction: "spike" | "drop", category: string, channel: string) {
-  const db = demoDb();
-  const match = (o: (typeof db.orders)[number]) => (category === ALL || o.product_category === category) && (channel === ALL || o.sales_channel === channel);
-  const d0 = new Date(day + "T00:00:00Z").getTime();
-  const before = new Date(d0 - 28 * 86400000).toISOString().slice(0, 10);
-  const share = (rows: typeof db.orders) => {
-    const m = new Map<string, number>();
-    rows.forEach((o) => m.set(o.sales_channel, (m.get(o.sales_channel) ?? 0) + 1));
-    const n = rows.length || 1;
-    return new Map([...m].map(([k, v]) => [k, v / n]));
-  };
-  const today = db.orders.filter((o) => o.order_date === day && match(o));
-  const base = db.orders.filter((o) => o.order_date >= before && o.order_date < day && match(o));
-  const a = share(today), b = share(base);
-  let bestK = "", bestD = 0;
-  for (const k of new Set([...a.keys(), ...b.keys()])) {
-    const diff = (a.get(k) ?? 0) - (b.get(k) ?? 0);
-    if ((direction === "spike" ? diff : -diff) > bestD) { bestD = Math.abs(diff); bestK = k; }
-  }
-  return bestK ? `${bestK} channel ${direction === "spike" ? "+" : "−"}${(bestD * 100).toFixed(0)} pp share` : "Spread across channels";
-}
 
 export default function AnomaliesPage() {
   const [metric, setMetric] = useState<Metric>("orders");
@@ -45,12 +23,11 @@ export default function AnomaliesPage() {
   const [channel, setChannel] = useState(ALL);
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" }>({ key: "t", dir: "desc" });
 
-  const { series, found } = useMemo(() => {
-    const s = dailySeries({ region: ALL, segment: ALL, category, channel });
-    const y = s.map((d) => (metric === "orders" ? d.orders : d.net));
-    const found = detectAnomalies(s.map((d) => d.t), y, 28, Number(threshold)).map((a) => ({ ...a, driver: driver(a.t, a.direction, category, channel) }));
-    return { series: { t: s.map((d) => d.t), y }, found };
-  }, [metric, threshold, category, channel]);
+  // Detection and likely drivers are computed by the analytics service on the real data (ml/anomaly.py).
+  const { data } = useQuery({ queryKey: ["anomalies", metric, threshold, category, channel], queryFn: () => getAnomalies(metric, Number(threshold), category, channel), placeholderData: (p) => p });
+  if (!data) return <LoadingGrid />;
+  const series = data.series;
+  const found = data.anomalies;
 
   const fmtV = (v: number) => (metric === "orders" ? int(v) : money(v));
   const rows = [...found].sort((a, b) => {

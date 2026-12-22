@@ -42,28 +42,31 @@ export function Plot({ data, layout = {}, height = 280, ariaLabel, onClickPoint 
   const tick = useThemeTick();
   const clickRef = useRef(onClickPoint);
   clickRef.current = onClickPoint;
+  // Draws run one after another and only the newest one is drawn. Starting a new Plotly.react on a
+  // chart whose previous draw has not finished can leave it empty (seen when data arrives over the network).
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const version = useRef(0);
 
   useEffect(() => {
-    let cancelled = false;
     const el = ref.current;
     if (!el) return;
-    import("plotly.js-dist-min").then(({ default: Plotly }) => {
-      if (cancelled || !el) return;
-      const base = plotlyLayout() as Partial<Layout>;
-      const merged = deepMerge(base as Record<string, unknown>, { height, autosize: true, ...layout } as Record<string, unknown>) as Partial<Layout>;
-      const cs = getComputedStyle(document.documentElement);
-      Plotly.react(el, resolveVars(data, cs) as Data[], resolveVars(merged, cs), CONFIG).then(() => {
+    const v = ++version.current;
+    queue.current = queue.current
+      .then(() => import("plotly.js-dist-min"))
+      .then(async ({ default: Plotly }) => {
+        if (v !== version.current || !el.isConnected) return; // a newer draw is waiting, or the chart is gone
+        const base = plotlyLayout() as Partial<Layout>;
+        const merged = deepMerge(base as Record<string, unknown>, { height, autosize: true, ...layout } as Record<string, unknown>) as Partial<Layout>;
+        const cs = getComputedStyle(document.documentElement);
+        await Plotly.react(el, resolveVars(data, cs) as Data[], resolveVars(merged, cs), CONFIG);
         const gd = el as unknown as { removeAllListeners?: (e: string) => void; on?: (e: string, cb: (ev: { points: { x: string | number; y: string | number; curveNumber: number }[] }) => void) => void };
         gd.removeAllListeners?.("plotly_click");
         gd.on?.("plotly_click", (ev) => {
           const p = ev.points[0];
           if (p) clickRef.current?.({ x: p.x, y: p.y, curve: p.curveNumber });
         });
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
+      })
+      .catch((e) => console.error("Chart could not be drawn", e));
   }, [data, layout, height, tick]);
 
   useEffect(() => {

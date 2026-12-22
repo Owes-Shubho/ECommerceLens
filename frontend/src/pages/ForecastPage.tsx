@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Alert, ChartCard, DataTable, Field, KpiCard, SegmentedControl, StatusPill, type Column } from "@/components/ui";
 import { KpiRow } from "@/components/Panel";
 import { lineTrace, Plot, type PlotData } from "@/charts/Plot";
@@ -7,7 +8,8 @@ import { addDays, weekStart } from "@/data/dates";
 import { ALL } from "@/data/filters";
 import { money, num1 } from "@/lib/format";
 import { forecast, MODELS, type Metrics, type ModelId } from "@/ml/forecast";
-import { dailySeries } from "@/services/analytics";
+import { getDailySeries } from "@/services/analytics";
+import { LoadingGrid } from "@/components/MiniTable";
 
 type Gran = "Daily" | "Weekly";
 const HORIZONS: Record<Gran, { value: string; label: string }[]> = {
@@ -24,8 +26,10 @@ export default function ForecastPage() {
   const [category, setCategory] = useState(ALL);
   const [channel, setChannel] = useState(ALL);
 
+  const { data: daily } = useQuery({ queryKey: ["daily", category, channel], queryFn: () => getDailySeries({ region: ALL, segment: ALL, category, channel }) });
+
   const result = useMemo(() => {
-    const daily = dailySeries({ region: ALL, segment: ALL, category, channel });
+    if (!daily) return null;
     let t: string[], y: number[];
     if (gran === "Daily") {
       t = daily.map((d) => d.t);
@@ -39,8 +43,9 @@ export default function ForecastPage() {
     const S = gran === "Daily" ? 7 : 52;
     const step = gran === "Daily" ? 1 : 7;
     return forecast(t, y, model, S, Number(horizon), (last, i) => addDays(last, i * step));
-  }, [gran, model, horizon, category, channel]);
+  }, [daily, gran, model, horizon]);
 
+  if (!result) return <LoadingGrid />;
   const { t, actual, testPred, splitIndex, future, metrics, allMetrics } = result;
   const show = gran === "Daily" ? 240 : t.length; // daily: zoom to the last ~8 months
   const from = Math.max(0, t.length - show);
@@ -80,7 +85,7 @@ export default function ForecastPage() {
         <Field label="Channel" options={[{ value: ALL, label: "All channels" }, ...CHANNELS.map((c) => ({ value: c[0], label: c[0] }))]} value={channel} onChange={setChannel} className="w-40" />
       </div>
 
-      <Alert tone="neutral" title="Demo forecasting models">
+      <Alert tone="neutral" title="About this model">
         {MODELS.find((m) => m.id === model)!.note} Metrics are computed on a chronological test split (last 15% of the series), never on shuffled rows.
       </Alert>
 

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getHealth } from "@/services/analytics";
 import { Outlet, useLocation } from "react-router-dom";
 import { Menu, Moon, Sun, SunMoon, X } from "lucide-react";
 import { Button, StatusPill } from "@/components/ui";
@@ -22,7 +24,10 @@ export function AppShell() {
     document.querySelector("main")?.scrollTo(0, 0);
   }, [item.label]);
 
-  const footer = "Demo data · 2021–2025";
+  const { data: health, isError } = useQuery({ queryKey: ["health"], queryFn: getHealth, staleTime: 60_000, retry: 1 });
+  const real = health?.dataSource === "parquet";
+  const source = isError ? "Service offline" : !health ? "Connecting…" : real ? `Real data · ${health.orders.toLocaleString("en-US")} orders` : "Demo data";
+  const footer = health ? `${real ? "Real data" : "Demo data"} · ${health.minDate.slice(0, 4)}–${health.maxDate.slice(0, 4)}` : source;
   return (
     <div className="flex h-full">
       <Sidebar items={NAV_ITEMS} footer={footer} className="hidden lg:flex" />
@@ -39,8 +44,8 @@ export function AppShell() {
             <h1 className="truncate font-display text-title text-ink">{item.label}</h1>
           </div>
           <div className="flex items-center gap-space-2">
-            <StatusPill tone="lens" icon={false} className="hidden sm:inline-flex">
-              Demo data
+            <StatusPill tone={isError ? "critical" : real ? "good" : "lens"} icon={isError || real} className="hidden sm:inline-flex">
+              {source}
             </StatusPill>
             <Button variant="ghost" size="sm" icon={<ThemeIcon aria-hidden />} onClick={() => setTheme(NEXT[theme])} aria-label={`Theme: ${theme}. Switch to ${NEXT[theme]}`}>
               <span className="hidden capitalize sm:inline">{theme}</span>

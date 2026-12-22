@@ -55,7 +55,7 @@ export default function SalesPage() {
             {trendT.actions}
           </>
         }
-        footnote="Gross sales include every order; net sales are after discounts and exclude cancelled and returned orders."
+        footnote="Net sales = gross − discount + tax + shipping; both include every order status, as in the source data."
       >
         {trendT.table ? (
           <MiniTable head={["Period", "Gross sales", "Net sales", "Orders"]} rows={data.trend.map((p) => [fmtT(p.t), money(p.gross), money(p.netSales), int(p.orders)])} />
