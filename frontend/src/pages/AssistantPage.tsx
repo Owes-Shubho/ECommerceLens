@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ExportButtons } from "@/components/ExportButtons";
 import { ArrowUp, Eraser, FileText, Sparkles } from "lucide-react";
 import { Alert, Button, StatusPill } from "@/components/ui";
 import { LlmConnectionCard } from "@/components/LlmConnectionCard";
@@ -28,6 +29,7 @@ function Meta({ llm, elapsedMs, extra }: { llm: LlmSummary; elapsedMs: number; e
 }
 
 function Reply({ r }: { r: AskResponse }) {
+  const body = useRef<HTMLDivElement>(null);
   if (r.status === "blocked") {
     return <Alert tone="critical" title={`Blocked by the ${r.guard.rule?.split(":")[0] ?? "guardrails"}`}>{r.answer}</Alert>;
   }
@@ -51,7 +53,7 @@ function Reply({ r }: { r: AskResponse }) {
         Lens assistant
         <StatusPill tone={r.retried ? "serious" : "good"}>{r.retried ? "Code auto-repaired" : "Guardrails passed"}</StatusPill>
       </div>
-      <div className="grid gap-space-3 rounded-md border border-line bg-surface-raised px-space-4 py-space-3">
+      <div ref={body} className="grid gap-space-3 rounded-md border border-line bg-surface-raised px-space-4 py-space-3">
         <Markdown text={r.answer} />
         {r.result ? <ResultView result={r.result} chart={r.chart} caption={r.caption} /> : null}
       </div>
@@ -61,26 +63,46 @@ function Reply({ r }: { r: AskResponse }) {
           <pre className="overflow-x-auto px-space-3 pb-space-3 pt-space-2 font-mono text-code text-ink">{r.code}</pre>
         </details>
       ) : null}
-      <Meta llm={r.llm} elapsedMs={r.elapsedMs} extra={[r.result ? `query ${r.result.executionMs.toFixed(0)} ms` : "", `memory ${r.memoryTurns}/${MAX_MEMORY}`].filter(Boolean)} />
+      <div className="flex flex-wrap items-center justify-between gap-space-2">
+        <Meta llm={r.llm} elapsedMs={r.elapsedMs} extra={[r.result ? `query ${r.result.executionMs.toFixed(0)} ms` : "", `memory ${r.memoryTurns}/${MAX_MEMORY}`].filter(Boolean)} />
+        <ExportButtons
+          chartRoot={body}
+          content={{
+            kind: "answer", title: r.question.length > 90 ? `${r.question.slice(0, 87)}…` : r.question, question: r.question, answer: r.answer, caption: r.caption,
+            plan: r.plan, code: r.code, table: r.result?.kind === "table" ? { columns: r.result.columns, rows: r.result.rows } : null,
+            models: r.llm.models, tokens: r.llm.totalTokens,
+          }}
+        />
+      </div>
     </article>
   );
 }
 
 function Report({ r }: { r: InsightReport }) {
+  const body = useRef<HTMLDivElement>(null);
   return (
     <article className="grid max-w-[760px] gap-space-2">
       <div className="flex flex-wrap items-center gap-space-2 text-eyebrow uppercase text-ink-subtle">
         Insight report · {r.title}
         {r.cached ? <StatusPill tone="neutral" icon={false}>Saved copy</StatusPill> : null}
       </div>
-      <div className="grid gap-space-3 rounded-md border border-line bg-surface-raised px-space-4 py-space-3">
+      <div ref={body} className="grid gap-space-3 rounded-md border border-line bg-surface-raised px-space-4 py-space-3">
         <Markdown text={r.report} />
         <ResultView
           result={{ kind: "table", columns: Object.keys(r.chart.rows[0] ?? {}), rows: r.chart.rows, value: null, totalRows: r.chart.rows.length, truncated: false, executionMs: 0 }}
           chart={r.chart}
         />
       </div>
-      <Meta llm={r.llm} elapsedMs={r.elapsedMs} extra={["numbers computed with pandas, narrative by the AI"]} />
+      <div className="flex flex-wrap items-center justify-between gap-space-2">
+        <Meta llm={r.llm} elapsedMs={r.elapsedMs} extra={["numbers computed with pandas, narrative by the AI"]} />
+        <ExportButtons
+          chartRoot={body}
+          content={{
+            kind: "insight", title: r.title, answer: r.report, table: { columns: Object.keys(r.chart.rows[0] ?? {}), rows: r.chart.rows },
+            models: r.llm.models, tokens: r.llm.totalTokens, scope: { Report: r.title, Data: r.kind === "overview" ? "Last 12 months vs the 12 before" : r.kind === "trend" ? "All years, last 24 months in detail" : "Daily net sales, whole history" },
+          }}
+        />
+      </div>
     </article>
   );
 }

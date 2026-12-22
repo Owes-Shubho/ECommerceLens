@@ -43,6 +43,9 @@ Every success response is `{ "data": …, "meta": { "executionMs", "requestId", 
 | POST | `/data/query/groupby` | `{ "table", "group_by": [...], "metrics": { "col": ["sum", "mean"] }, "filters": [...], "sort_by", "limit" }` |
 | POST | `/data/query/filter` | `{ "table", "filters": [{ "column", "op", "value" }], "columns", "sort_by", "limit" }` |
 | GET / POST | `/ai/llm/status`, `/ai/llm/ping` | OpenRouter configuration and a live test call |
+| GET | `/analytics/geo`, `/analytics/hierarchy`, `/analytics/discount-margin`, `/analytics/category-race` | filters: data for the map, sunburst, regression scatter and animated race |
+| GET | `/data/daily` | region, channel, category, segment: daily net sales and orders (for forecasting) |
+| POST | `/export/pdf`, `/export/docx` | AI answer or insight report (narrative, chart PNG, table, code) → file download |
 | POST | `/data/profile` | multipart `file` (CSV) |
 
 Response shapes match the frontend's types in `frontend/src/services/analytics.ts`.
@@ -55,4 +58,4 @@ Response shapes match the frontend's types in `frontend/src/services/analytics.t
 - `guardrails/` — input, privacy, schema, query, execution and output guards, plus `audit.py`
 - `ai/` — `orchestrator.py` (the 3-phase pipeline), `prompts.py` (schema-aware prompts with synonyms), `sandbox.py` (AST-checked, restricted execution of the model's code), `memory.py` (last 5 turns), `insights.py` (preset reports), `openrouter_client.py` (models, retry and fallback). See [`docs/llm-pipeline.md`](../docs/llm-pipeline.md). `model_router.py`, `token_manager.py`, `schema_retriever.py`, `context_manager.py`, `prompt_builder.py` belong to the earlier rule-based planner and are no longer used by `/ai/ask`.
 
-Not built yet: `data/parquet.py`, `versioning.py` (Phase 25) and `reporting/` (Phase 26).
+`reporting/` builds the PDF and Word exports (fonts: IBM Plex, SIL OFL, in `reporting/fonts`). Not built yet: `data/parquet.py`, `versioning.py` (Phase 25).

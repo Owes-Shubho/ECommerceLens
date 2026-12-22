@@ -206,6 +206,23 @@ def create_app() -> Flask:
             raise ApiError(404, "not_found", f"No analytics view called '{chart}'.")
         return ok(fn(parse(Filters, request.args.to_dict())))
 
+    @app.post("/export/<fmt>")
+    def export_report(fmt: str):
+        """AI answer or insight report as a PDF or Word file (chart image, narrative, data, code)."""
+        from flask import Response
+        from reporting import ExportBody, filename
+        if fmt not in ("pdf", "docx"):
+            raise ApiError(404, "not_found", "Export format must be pdf or docx.")
+        body = parse(ExportBody, request.get_json(silent=True) or {})
+        if fmt == "pdf":
+            from reporting.pdf_export import build_pdf
+            data, mime = build_pdf(body), "application/pdf"
+        else:
+            from reporting.docx_export import build_docx
+            data, mime = build_docx(body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        return Response(data, mimetype=mime, headers={"Content-Disposition": f'attachment; filename="{filename(body, fmt)}"',
+                                                       "X-Execution-Time-Ms": str(round((time.perf_counter() - g.t0) * 1000, 1))})
+
     @app.get("/data/daily")
     def daily():
         """Daily net sales and order counts over the whole history (zeros filled), for forecasting."""

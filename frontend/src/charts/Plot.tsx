@@ -37,6 +37,24 @@ function resolveVars<T>(v: T, cs: CSSStyleDeclaration): T {
   return v;
 }
 
+// Every chart can be downloaded as PNG (for slides and documents) or SVG (vector, for the report).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function downloadConfig(Plotly: any, label: string): Partial<Config> {
+  const filename = `ecommercelens-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "chart"}`;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const save = (format: "png" | "svg") => (gd: any) =>
+    Plotly.downloadImage(gd, { format, filename, width: gd.offsetWidth, height: gd.offsetHeight, scale: format === "png" ? 2 : 1 });
+  return {
+    ...CONFIG,
+    displayModeBar: "hover",
+    displaylogo: false,
+    modeBarButtons: [[
+      { name: "Download PNG", title: "Download PNG", icon: Plotly.Icons.camera, click: save("png") },
+      { name: "Download SVG", title: "Download SVG (vector)", icon: Plotly.Icons.disk, click: save("svg") },
+    ]],
+  } as Partial<Config>;
+}
+
 /** Plotly chart themed by the design tokens. Plotly loads on demand, so pages without charts stay light. */
 export function Plot({ data, layout = {}, height = 280, ariaLabel, onClickPoint }: PlotProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -59,7 +77,7 @@ export function Plot({ data, layout = {}, height = 280, ariaLabel, onClickPoint 
         const base = plotlyLayout() as Partial<Layout>;
         const merged = deepMerge(base as Record<string, unknown>, { height, autosize: true, ...layout } as Record<string, unknown>) as Partial<Layout>;
         const cs = getComputedStyle(document.documentElement);
-        await Plotly.react(el, resolveVars(data, cs) as Data[], resolveVars(merged, cs), CONFIG);
+        await Plotly.react(el, resolveVars(data, cs) as Data[], resolveVars(merged, cs), downloadConfig(Plotly, ariaLabel));
         const gd = el as unknown as { removeAllListeners?: (e: string) => void; on?: (e: string, cb: (ev: { points: { x: string | number; y: string | number; curveNumber: number }[] }) => void) => void };
         gd.removeAllListeners?.("plotly_click");
         gd.on?.("plotly_click", (ev) => {
