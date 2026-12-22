@@ -8,14 +8,20 @@ OpenRouter. Nothing is simulated: every answer comes from code the model wrote, 
 | Role | Model | Why |
 |---|---|---|
 | Main | `google/gemma-4-31b-it:free` | Open 31B model, 262K context, JSON mode, free |
-| Fallback 1 | `nvidia/nemotron-3-ultra-550b-a55b:free` | Named second model so results are reproducible |
-| Fallback 2 | `openrouter/free` | OpenRouter picks any free model; last resort |
+| Fallback 1 | `google/gemma-4-26b-a4b-it:free` | Smaller Gemma 4, same family and prompt behaviour |
+| Fallback 2 | `z-ai/glm-5.3:free` | Different provider, so one provider's outage does not stop the chat |
+| Fallback 3 | `openrouter/free` | OpenRouter picks any free model; last resort (can be a very small model) |
 
-A model is skipped when it is rate limited (after one retry 2 s later), times out, errors, returns
-nothing or is cut off at the token limit (`ai/openrouter_client.py`). Settings live in
+A model is skipped when it is rate limited (the main model gets one retry 2 s later), times out, errors, returns
+nothing, is unavailable (HTTP 404) or is cut off at the token limit (`ai/openrouter_client.py`).
+Only free models are used: the project spends nothing on inference. The trade-off is reliability:
+on 22 Dec 2026 at midday Gemma 4 31B, Gemma 4 26B and GLM 5.3 were all "rate-limited upstream",
+and Nvidia had withdrawn the free Nemotron Ultra endpoint (HTTP 404). The paid version of Gemma 4 31B
+($0.20 / $0.40 per million tokens, about $0.002 per question) is the option if the demo needs a
+guaranteed answer. Settings live in
 `analytics-service/.env` (`LLM_MODEL`, `LLM_FALLBACK_MODELS`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_S`).
 During development Gemma's only free provider (Google AI Studio) often answered HTTP 429
-"Provider returned error", so most test answers came from fallback 1. The model used is shown under
+"Provider returned error", so most test answers came from a fallback model. The model used is shown under
 every answer and stored in the benchmark files.
 
 ## Pipeline (`analytics-service/ai/orchestrator.py`)

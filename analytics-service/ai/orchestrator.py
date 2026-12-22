@@ -69,7 +69,13 @@ def _call(stage: str, messages: list[dict], calls: list[dict], max_tokens: int |
         r = llm.chat(messages, json_mode=True, max_tokens=max_tokens, temperature=0.1)
     except llm.LLMError as e:
         calls.append({"stage": stage, "ok": False, "error": e.code, "attempts": e.attempts})
+        tried = list(dict.fromkeys(a["model"] for a in e.attempts))
+        if len(tried) > 1 and e.code in llm.RETRYABLE:
+            raise PipelineError(f"llm_{e.code}", f"All {len(tried)} configured AI models are busy or unavailable right now ("
+                                + ", ".join(f"{m.split('/')[-1]}: {next(a['code'] for a in reversed(e.attempts) if a['model'] == m)}" for m in tried)
+                                + "). Free models are often congested at peak times: try again in a minute, or add a paid fallback model in LLM_FALLBACK_MODELS.", calls) from e
         msg = {
+            "unavailable": "The AI model is not available from any provider right now. Try again, or choose another model in LLM_MODEL.",
             "rate_limited": "The AI models are busy right now (rate limited). Wait a minute and try again.",
             "timeout": "The AI model did not answer in time. Try again, or ask a simpler question.",
             "truncated": "The AI model's answer was cut off (token limit). Ask a narrower question.",

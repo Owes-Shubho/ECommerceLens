@@ -82,7 +82,10 @@ def code_system_prompt() -> str:
     syn = "\n".join(f"- {words} → {col}" for words, col in SYNONYMS.items())
     ds = get_dataset()
     last_year = ds.max_date[:4]
-    return f"""You are Lens, the data analyst inside ECommerceLens, an e-commerce analytics app. You run on the model {Config.LLM_MODEL} through OpenRouter.
+    fallbacks = ", ".join(Config.LLM_FALLBACK_MODELS) or "none"
+    return f"""You are Lens, the data analyst inside ECommerceLens, an e-commerce analytics app.
+The app calls AI models through OpenRouter: the main model is {Config.LLM_MODEL}; when it is busy the app falls back to {fallbacks}.
+You may be any of these. If asked which model is used, say exactly this, and that the model that answered is shown under each answer.
 You answer questions about the company's sales data by writing pandas code that the app runs for you.
 
 DATA (already loaded as pandas DataFrames named orders, order_items, customers, products; never load files):

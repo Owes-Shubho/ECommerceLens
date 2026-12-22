@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from config import Config
 
 # Error codes that are worth retrying on the next model in the list.
-RETRYABLE = {"rate_limited", "provider_error", "timeout", "empty", "truncated"}
+RETRYABLE = {"rate_limited", "unavailable", "provider_error", "timeout", "empty", "truncated"}
 
 
 class NotConfigured(RuntimeError):
@@ -30,8 +30,8 @@ class NotConfigured(RuntimeError):
 
 
 class LLMError(RuntimeError):
-    """A failed LLM call. `code` is one of: rate_limited, provider_error, timeout, empty, truncated,
-    auth, bad_request. `attempts` lists every model tried, for logging and the AI observatory."""
+    """A failed LLM call. `code` is one of: rate_limited, unavailable, provider_error, timeout, empty,
+    truncated, auth, bad_request. `attempts` lists every model tried, for logging and the AI observatory."""
 
     def __init__(self, code: str, message: str, attempts: list[dict] | None = None):
         super().__init__(message)
@@ -95,7 +95,9 @@ def _http_error_code(status: int) -> str:
         return "rate_limited"
     if status in (401, 403):
         return "auth"
-    if status in (400, 404, 413, 422):
+    if status == 404:
+        return "unavailable"  # OpenRouter: no provider can serve this model right now (or it was withdrawn)
+    if status in (400, 413, 422):
         return "bad_request"
     return "provider_error"  # 402 (no credit), 408, 5xx and anything unexpected
 
@@ -166,8 +168,8 @@ def chat(messages: list[dict], *, model: str | None = None, json_mode: bool = Fa
     attempts: list[dict] = []
     last: LLMError | None = None
     wait = Config.LLM_RATE_LIMIT_WAIT_S
-    for m in models:
-        tries = 2 if wait > 0 else 1  # a rate-limited model gets one more chance after a short wait
+    for i, m in enumerate(models):
+        tries = 2 if wait > 0 and i == 0 else 1  # only the main model gets a second chance after a short wait
         for n in range(tries):
             try:
                 result = _call_one(m, messages, json_mode=json_mode, max_tokens=max_tokens,

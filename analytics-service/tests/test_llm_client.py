@@ -50,6 +50,17 @@ def test_falls_back_when_rate_limited(configured, monkeypatch):
     assert r.text == "From backup" and r.model == "backup-model"
     # main-model is tried twice (once more after the wait), then the backup answers
     assert [a["model"] for a in r.attempts] == ["main-model", "main-model", "backup-model"]
+
+
+def test_only_the_main_model_is_retried(configured, monkeypatch):
+    monkeypatch.setattr(Config, "LLM_MODELS", ["main-model", "backup-model", "last-model"])
+    def fake(payload, timeout):
+        if payload["model"] != "last-model":
+            raise _http_error(429)
+        return _answer()
+    monkeypatch.setattr(llm, "_post", fake)
+    r = llm.chat([{"role": "user", "content": "hi"}])
+    assert [a["model"] for a in r.attempts] == ["main-model", "main-model", "backup-model", "last-model"]
     assert r.attempts[0]["code"] == "rate_limited"
 
 
@@ -125,3 +136,13 @@ def test_no_wait_means_no_retry(configured, monkeypatch):
     monkeypatch.setattr(llm, "_post", fake)
     llm.chat([{"role": "user", "content": "hi"}])
     assert calls == ["main-model", "backup-model"]
+
+
+def test_unavailable_model_falls_back(configured, monkeypatch):
+    def fake(p, t):
+        if p["model"] == "main-model":
+            raise _http_error(404)
+        return _answer("from backup")
+    monkeypatch.setattr(llm, "_post", fake)
+    r = llm.chat([{"role": "user", "content": "hi"}])
+    assert r.text == "from backup" and r.attempts[0]["code"] == "unavailable"

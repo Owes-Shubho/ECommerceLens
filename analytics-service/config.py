@@ -30,7 +30,7 @@ class Config:
     OPENROUTER_APP_URL = os.getenv("OPENROUTER_APP_URL", "")
     # LLM models, tried in order: the main model first, then each fallback (comma-separated).
     LLM_MODEL = os.getenv("LLM_MODEL", "google/gemma-4-31b-it:free")
-    LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "nvidia/nemotron-3-ultra-550b-a55b:free,openrouter/free").split(",") if m.strip()]
+    LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "google/gemma-4-26b-a4b-it:free,z-ai/glm-5.3:free,openrouter/free").split(",") if m.strip()]
     LLM_MODELS = list(dict.fromkeys([LLM_MODEL, *LLM_FALLBACK_MODELS]))  # main first, no duplicates
     LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "45"))
     LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "4096"))  # includes reasoning tokens on thinking models
