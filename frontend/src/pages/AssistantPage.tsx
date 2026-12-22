@@ -3,6 +3,7 @@ import { ArrowUp, Eraser, Sparkles } from "lucide-react";
 import { Alert, Button, ChatMessage, DataTable, type Column } from "@/components/ui";
 import { barTrace, lineTrace, Plot } from "@/charts/Plot";
 import { ask, PRESETS, SUGGESTIONS, type AssistantReply } from "@/ai/demoAssistant";
+import { LlmConnectionCard } from "@/components/LlmConnectionCard";
 import { int } from "@/lib/format";
 import { useAiLog, MODEL_LABEL } from "@/store/aiLog";
 import { useChat } from "@/store/chat";
@@ -141,6 +142,7 @@ export default function AssistantPage() {
       </section>
 
       <aside className="grid content-start gap-space-4">
+        <LlmConnectionCard />
         <div className="grid gap-space-2">
           <h2 className="text-eyebrow uppercase text-ink-subtle">Insight presets</h2>
           {PRESETS.map((p) => (
@@ -161,7 +163,7 @@ export default function AssistantPage() {
           New conversation
         </Button>
         <p className="text-label font-normal text-ink-subtle">
-          Demo assistant: a rule-based planner stands in for the OpenRouter models until Phase 11. Guardrails, query plans and logging work the same way.
+          The chat still uses the rule-based demo planner; it moves to the live model with the Task B pipeline. Use Live AI connection above to test the model now.
         </p>
       </aside>
     </div>
