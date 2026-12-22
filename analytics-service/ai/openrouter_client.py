@@ -56,22 +56,35 @@ class LLMResult:
         return self.prompt_tokens + self.completion_tokens
 
 
+LOCAL_PREFIX = "local/"
+
+
+def is_local(model: str) -> bool:
+    """Models named local/<id> run on a self-hosted OpenAI-compatible server (LM Studio, Ollama…)."""
+    return model.startswith(LOCAL_PREFIX)
+
+
 def is_configured() -> bool:
-    """True when an API key is set (no network call)."""
-    return bool(Config.OPENROUTER_API_KEY)
+    """True when an OpenRouter key is set or at least one model is self-hosted (no network call)."""
+    return bool(Config.OPENROUTER_API_KEY) or any(is_local(m) for m in Config.LLM_MODELS)
 
 
-def _post(payload: dict, timeout: float) -> dict:
-    """POST one request to OpenRouter's chat completions endpoint and return the decoded JSON."""
-    headers = {
-        "Authorization": f"Bearer {Config.OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-        "X-Title": Config.OPENROUTER_APP_NAME,  # shows the app name on the OpenRouter dashboard
-    }
-    if Config.OPENROUTER_APP_URL:
-        headers["HTTP-Referer"] = Config.OPENROUTER_APP_URL
+def _post(payload: dict, timeout: float, local: bool = False) -> dict:
+    """POST one request to the chat completions endpoint (OpenRouter or the local server)."""
+    if local:
+        headers = {"Authorization": f"Bearer {Config.LOCAL_LLM_API_KEY}", "Content-Type": "application/json"}
+        base = Config.LOCAL_LLM_BASE_URL
+    else:
+        headers = {
+            "Authorization": f"Bearer {Config.OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "X-Title": Config.OPENROUTER_APP_NAME,  # shows the app name on the OpenRouter dashboard
+        }
+        if Config.OPENROUTER_APP_URL:
+            headers["HTTP-Referer"] = Config.OPENROUTER_APP_URL
+        base = Config.OPENROUTER_BASE_URL
     req = urllib.request.Request(
-        f"{Config.OPENROUTER_BASE_URL}/chat/completions",
+        f"{base}/chat/completions",
         data=json.dumps(payload).encode(),
         headers=headers,
         method="POST",
@@ -105,23 +118,33 @@ def _http_error_code(status: int) -> str:
 def _call_one(model: str, messages: list[dict], *, json_mode: bool, max_tokens: int,
               temperature: float, timeout: float) -> LLMResult:
     """Call a single model and validate the answer. Raises LLMError on any problem."""
-    payload: dict = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
-    if json_mode:
+    local = is_local(model)
+    payload: dict = {"model": model[len(LOCAL_PREFIX):] if local else model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    # OpenRouter's JSON mode. Local servers differ (LM Studio rejects "json_object"), so for them the
+    # prompt alone asks for JSON and the pipeline reads it from the reply text (also inside ``` fences).
+    if json_mode and not local:
         payload["response_format"] = {"type": "json_object"}
-    reasoning = _reasoning_option()
+    reasoning = None if local else _reasoning_option()
     if reasoning:
         payload["reasoning"] = reasoning
+    if local:
+        timeout = max(timeout, Config.LOCAL_LLM_TIMEOUT_S)
 
     started = time.perf_counter()
     try:
-        data = _post(payload, timeout)
+        data = _post(payload, timeout, local=local)
     except urllib.error.HTTPError as e:  # must come before URLError (it is a subclass)
         try:
             detail = json.loads(e.read() or b"{}").get("error", {}).get("message", "")
         except (ValueError, AttributeError):
             detail = ""
         raise LLMError(_http_error_code(e.code), f"HTTP {e.code} from {model}: {detail or e.reason}") from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except urllib.error.URLError as e:
+        if local and not isinstance(getattr(e, "reason", None), TimeoutError):
+            raise LLMError("unavailable", f"The local model server at {Config.LOCAL_LLM_BASE_URL} is not reachable ({e.reason}). "
+                                          "Is LM Studio's server running with the model loaded?") from e
+        raise LLMError("timeout", f"No answer from {model} within {timeout:.0f}s ({e})") from e
+    except TimeoutError as e:
         raise LLMError("timeout", f"No answer from {model} within {timeout:.0f}s ({e})") from e
     latency_ms = round((time.perf_counter() - started) * 1000)
 
@@ -144,7 +167,7 @@ def _call_one(model: str, messages: list[dict], *, json_mode: bool, max_tokens: 
     usage = data.get("usage") or {}
     return LLMResult(
         text=text,
-        model=data.get("model", model),
+        model=(LOCAL_PREFIX + str(data.get("model") or payload["model"])) if local else data.get("model", model),
         finish_reason=finish,
         prompt_tokens=int(usage.get("prompt_tokens", 0)),
         completion_tokens=int(usage.get("completion_tokens", 0)),
@@ -160,8 +183,12 @@ def chat(messages: list[dict], *, model: str | None = None, json_mode: bool = Fa
     Returns the first valid answer; raises NotConfigured without a key, LLMError if every model fails.
     """
     if not is_configured():
-        raise NotConfigured("OPENROUTER_API_KEY is not set in analytics-service/.env")
+        raise NotConfigured("Set OPENROUTER_API_KEY or name a local/ model in analytics-service/.env")
     models = [model] if model else list(Config.LLM_MODELS)
+    if not Config.OPENROUTER_API_KEY:
+        models = [m for m in models if is_local(m)]  # without a key only self-hosted models can answer
+        if not models:
+            raise NotConfigured("OPENROUTER_API_KEY is not set and no local/ model is configured")
     max_tokens = max_tokens or Config.LLM_MAX_TOKENS
     timeout = timeout or Config.LLM_TIMEOUT_S
 

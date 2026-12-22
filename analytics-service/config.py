@@ -28,6 +28,11 @@ class Config:
     OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
     OPENROUTER_APP_NAME = os.getenv("OPENROUTER_APP_NAME", "ECommerceLens")
     OPENROUTER_APP_URL = os.getenv("OPENROUTER_APP_URL", "")
+    # Self-hosted models (LM Studio, Ollama, llama.cpp…): any OpenAI-compatible server. Name them in
+    # LLM_MODEL / LLM_FALLBACK_MODELS with a "local/" prefix, e.g. local/google/gemma-4-e4b.
+    LOCAL_LLM_BASE_URL = os.getenv("LOCAL_LLM_BASE_URL", "http://localhost:1234/v1").rstrip("/")
+    LOCAL_LLM_API_KEY = os.getenv("LOCAL_LLM_API_KEY", "lm-studio")  # LM Studio ignores it; some servers need one
+    LOCAL_LLM_TIMEOUT_S = float(os.getenv("LOCAL_LLM_TIMEOUT_S", "180"))  # local models on a laptop are slower
     # LLM models, tried in order: the main model first, then each fallback (comma-separated).
     LLM_MODEL = os.getenv("LLM_MODEL", "google/gemma-4-31b-it:free")
     LLM_FALLBACK_MODELS = [m.strip() for m in os.getenv("LLM_FALLBACK_MODELS", "google/gemma-4-26b-a4b-it:free,z-ai/glm-5.3:free,openrouter/free").split(",") if m.strip()]

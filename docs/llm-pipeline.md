@@ -24,6 +24,16 @@ During development Gemma's only free provider (Google AI Studio) often answered 
 "Provider returned error", so most test answers came from a fallback model. The model used is shown under
 every answer and stored in the benchmark files.
 
+### Self-hosted models (LM Studio, Ollama, llama.cpp)
+Any OpenAI-compatible server can be used by naming its model with a `local/` prefix, for example
+`LLM_MODEL=local/google/gemma-4-e4b` with `LOCAL_LLM_BASE_URL=http://localhost:1234/v1` (LM Studio's
+default). Local and OpenRouter models can be mixed in one chain, e.g. local first with OpenRouter as
+fallback. Differences handled in the client: no OpenRouter JSON mode (LM Studio rejects
+`json_object`; the prompt asks for JSON and the reply is parsed), no OpenRouter reasoning option, a
+longer timeout (`LOCAL_LLM_TIMEOUT_S`), and "server not reachable" moves on to the next model. A local
+model only works while the app runs on the same machine (or network) as the model server, so the
+deployed demo needs an OpenRouter model.
+
 ## Pipeline (`analytics-service/ai/orchestrator.py`)
 
 ```
