@@ -6,7 +6,7 @@ dashboard and the AI assistant query. Numbers below were measured on the real da
 ## Pipeline
 
 ```
-data/raw/*.csv ──► python -m data.cleaner ──► data/processed/*.parquet + cleaning_report.json
+data/raw/*.csv ──► python -m data.cleaner ──► analytics-service/processed/*.parquet + cleaning_report.json
                                                      │
                           Flask (analytics-service) loads once per process (data/loader.py)
                                                      │
@@ -110,5 +110,5 @@ cd analytics-service
 .\.venv\Scripts\Activate.ps1
 python -m data.cleaner              # about 15 seconds
 python scripts\benchmark_data.py    # optional
-python -m pytest                    # 50 tests; the real-data tests need data/processed
+python -m pytest                    # 50 tests; the real-data tests need analytics-service/processed
 ```

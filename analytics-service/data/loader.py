@@ -1,7 +1,7 @@
 """Loads the dataset once per process.
 
 DATA_SOURCE (in .env):
-    auto     the cleaned Parquet files in data/processed if they exist, otherwise the demo sample
+    auto     the cleaned Parquet files in processed/ if they exist, otherwise the demo sample
     parquet  the cleaned Parquet files only (build them with `python -m data.cleaner`)
     demo     the generated sample that matches the frontend's demo data
 
@@ -47,7 +47,7 @@ class Dataset:
 
 
 class DataNotBuilt(RuntimeError):
-    """Raised when DATA_SOURCE=parquet but data/processed has not been built."""
+    """Raised when DATA_SOURCE=parquet but processed/ has not been built."""
 
 
 def _tidy_types(df: pd.DataFrame) -> pd.DataFrame:
@@ -110,5 +110,5 @@ def get_dataset() -> Dataset:
         raise ValueError(f"DATA_SOURCE must be auto, parquet or demo, not {src!r}")
     if parquet_ready():
         return load_parquet()
-    log.warning("data/processed is empty: using demo data. Run `python -m data.cleaner` to use the real dataset.")
+    log.warning("processed/ is empty: using demo data. Run `python -m data.cleaner` to use the real dataset.")
     return load_demo()

@@ -1,6 +1,6 @@
 # ECommerceLens — analytics service (Python / Flask)
 
-Analytics, forecasting, anomaly detection, the AI query pipeline and data profiling. **No database for analytics:** `data/cleaner.py` turns the raw CSVs in `../data/raw` into cleaned, anonymised Parquet files in `../data/processed`, and `data/loader.py` loads them once per process (138,116 orders, 365,978 order lines). Without them it falls back to the demo sample. Details and benchmarks: [`docs/data-layer.md`](../docs/data-layer.md).
+Analytics, forecasting, anomaly detection, the AI query pipeline and data profiling. **No database for analytics:** `data/cleaner.py` turns the raw CSVs in `../data/raw` into cleaned, anonymised Parquet files in `analytics-service/processed`, and `data/loader.py` loads them once per process (138,116 orders, 365,978 order lines). Without them it falls back to the demo sample. Details and benchmarks: [`docs/data-layer.md`](../docs/data-layer.md).
 
 ## Run it
 
@@ -9,12 +9,12 @@ cd analytics-service
 python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m data.cleaner        # build data/processed from data/raw (about 15 s, once)
+python -m data.cleaner        # build analytics-service/processed from data/raw (about 15 s, once)
 python app.py                 # http://localhost:5001
 python scripts/check_llm.py   # test the OpenRouter key
 python scripts/benchmark_data.py  # query timings for the report
 python scripts/benchmark_llm.py   # 10-question accuracy benchmark of the AI assistant (live, ~30 free requests)
-pytest                        # all tests (the real-data ones need data/processed; AI tests use a scripted model)
+pytest                        # all tests (the real-data ones need analytics-service/processed; AI tests use a scripted model)
 ```
 
 Production-style: `waitress-serve --port=5001 app:app` (Windows) or `gunicorn -w 2 -b 0.0.0.0:5001 app:app`.

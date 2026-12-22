@@ -14,11 +14,12 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 class Config:
     PORT = int(os.getenv("ANALYTICS_PORT", "5001"))
-    # auto = the cleaned Parquet files in data/processed when they exist, otherwise demo data.
+    # auto = the cleaned Parquet files in analytics-service/processed when they exist, otherwise demo data.
     # parquet = real data only (fails if not built). demo = generated sample identical to the frontend's.
     DATA_SOURCE = os.getenv("DATA_SOURCE", "auto").strip().lower()
     RAW_DIR = os.getenv("RAW_DIR", str(_ROOT / "data" / "raw"))
-    PROCESSED_DIR = os.getenv("PROCESSED_DIR", str(_ROOT / "data" / "processed"))
+    # Cleaned data lives with the service, so the service folder alone can be deployed (e.g. to Vercel).
+    PROCESSED_DIR = os.getenv("PROCESSED_DIR", str(Path(__file__).resolve().parent / "processed"))
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:4000").split(",") if o.strip()]
     # Guardrail limits for executing query plans.
     MAX_RESULT_ROWS = int(os.getenv("MAX_RESULT_ROWS", "500"))

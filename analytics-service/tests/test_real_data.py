@@ -1,4 +1,4 @@
-"""Tests on the real, cleaned dataset (data/processed). Skipped when it has not been built.
+"""Tests on the real, cleaned dataset (processed/). Skipped when it has not been built.
 
 The expected totals come from the publisher's dataset_statistics.csv, so these tests prove the
 cleaning kept every order and every dollar.
@@ -11,7 +11,7 @@ from config import Config
 from data import loader
 from data.loader import load_parquet, parquet_ready
 
-pytestmark = pytest.mark.skipif(not parquet_ready(), reason="run `python -m data.cleaner` to build data/processed")
+pytestmark = pytest.mark.skipif(not parquet_ready(), reason="run `python -m data.cleaner` to build processed/")
 
 
 @pytest.fixture(scope="module")

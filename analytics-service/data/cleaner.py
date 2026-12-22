@@ -1,4 +1,4 @@
-"""Builds the cleaned, anonymised dataset from data/raw into data/processed (Parquet).
+"""Builds the cleaned, anonymised dataset from data/raw into analytics-service/processed (Parquet).
 
 Run from the analytics-service folder:
 
@@ -10,7 +10,7 @@ Inputs (data/raw, never modified):
     customer_master.csv                            one row per customer (25,000 rows)
     product_catalog.csv                            one row per product (1,175 rows)
 
-Outputs (data/processed):
+Outputs (analytics-service/processed):
     orders.parquet, order_items.parquet, customers.parquet, products.parquet
     cleaning_report.json   every step with the number of rows or values it touched
 

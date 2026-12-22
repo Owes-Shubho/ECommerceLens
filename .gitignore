@@ -10,6 +10,8 @@ data/cache/*
 data/models/*
 !data/**/.gitkeep
 *.parquet
+# The cleaned, anonymised dataset ships with the analytics service so it can be deployed (raw CSVs stay out).
+!analytics-service/processed/*.parquet
 *.duckdb
 *.duckdb.wal
 

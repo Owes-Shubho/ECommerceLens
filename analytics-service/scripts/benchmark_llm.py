@@ -1,6 +1,6 @@
 """Benchmark the live AI assistant on 10 questions (Task B, milestone M3).
 
-Run from the analytics-service folder (needs OPENROUTER_API_KEY and data/processed):
+Run from the analytics-service folder (needs OPENROUTER_API_KEY and processed/):
 
     python scripts/benchmark_llm.py            # all 10 questions
     python scripts/benchmark_llm.py 1 4 7      # only some of them

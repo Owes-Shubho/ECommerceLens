@@ -1,0 +1,279 @@
+{
+  "builtAt": "2026-12-22T05:53:40+00:00",
+  "source": "Kaggle: E-Commerce Sales and Customer Analytics (5 CSV files)",
+  "dateRange": [
+    "2021-01-01",
+    "2025-12-31"
+  ],
+  "steps": [
+    {
+      "table": "products",
+      "step": "Remove duplicates",
+      "detail": "Repeated product_id removed; text trimmed",
+      "affected": 0,
+      "unit": "rows"
+    },
+    {
+      "table": "customers",
+      "step": "Remove duplicates",
+      "detail": "Repeated customer_id removed; text trimmed",
+      "affected": 0,
+      "unit": "rows"
+    },
+    {
+      "table": "customers",
+      "step": "Remove personal data",
+      "detail": "Dropped customer_name, customer_postal_code, customer_city",
+      "affected": 3,
+      "unit": "columns"
+    },
+    {
+      "table": "orders",
+      "step": "Remove duplicates",
+      "detail": "Exact duplicate rows, then repeated order_id (first kept)",
+      "affected": 0,
+      "unit": "rows"
+    },
+    {
+      "table": "orders",
+      "step": "Standardise text",
+      "detail": "Trimmed and collapsed spaces in text columns; empty strings become blank",
+      "affected": 0,
+      "unit": "values"
+    },
+    {
+      "table": "orders",
+      "step": "Parse dates",
+      "detail": "order_date parsed as YYYY-MM-DD within 2015\u20132030; rows with invalid dates removed; order_hour derived from order_time",
+      "affected": 0,
+      "unit": "rows"
+    },
+    {
+      "table": "orders",
+      "step": "Fix types",
+      "detail": "Booleans as true/false, counts and days as integers, money rounded to 2 decimals",
+      "affected": 0,
+      "unit": "values"
+    },
+    {
+      "table": "orders",
+      "step": "Fill 'none' values",
+      "detail": "return_status \u2192 'Not Returned', return_reason \u2192 blank, campaign_name and coupon_code \u2192 'None'. Kept blank (not delivered, so no value exists): rating 24,557, sentiment 24,557, delivery days 24,557",
+      "affected": 451043,
+      "unit": "values"
+    },
+    {
+      "table": "orders",
+      "step": "Flag outliers (IQR)",
+      "detail": "Values outside Q1 \u2212 1.5\u00b7IQR \u2026 Q3 + 1.5\u00b7IQR flagged in is_outlier_* columns; rows kept",
+      "affected": 21049,
+      "unit": "rows"
+    },
+    {
+      "table": "orders",
+      "step": "Remove personal data",
+      "detail": "Dropped customer_name, customer_postal_code, customer_city, customer_review; customer_id kept as a pseudonymous key",
+      "affected": 4,
+      "unit": "columns"
+    },
+    {
+      "table": "order_items",
+      "step": "Remove duplicates and orphans",
+      "detail": "0 duplicate lines; 0 lines with an unknown order; 0 with an unknown product",
+      "affected": 0,
+      "unit": "lines"
+    },
+    {
+      "table": "order_items",
+      "step": "Resolve reused order ids",
+      "detail": "11,226 order ids appear as two separate orders in order_items.csv; kept the lines that add up to the order in the main table and removed 31,591 lines of the other order (0 ids could not be matched and were kept)",
+      "affected": 31591,
+      "unit": "lines"
+    },
+    {
+      "table": "order_items",
+      "step": "Join product and order details",
+      "detail": "Added product name, category, subcategory and brand from the catalogue, and date, status, channel, region and segment from the order, so product views can be filtered like orders",
+      "affected": 365978,
+      "unit": "lines"
+    },
+    {
+      "table": "orders",
+      "step": "Add primary product",
+      "detail": "product_id, category, subcategory and brand of each order's largest line; items_count and categories_count",
+      "affected": 138116,
+      "unit": "rows"
+    }
+  ],
+  "checks": [
+    {
+      "check": "Net sales formula",
+      "rule": "net_sales = gross_sales \u2212 discount_amount + tax_amount + shipping_cost",
+      "passed": 138116,
+      "failed": 0,
+      "passRate": 100.0
+    },
+    {
+      "check": "Profit formula",
+      "rule": "profit = net_sales \u2212 product_cost \u2212 shipping_cost",
+      "passed": 138116,
+      "failed": 0,
+      "passRate": 100.0
+    },
+    {
+      "check": "Delivery vs order status",
+      "rule": "Only completed orders have a delivery outcome",
+      "passed": 138116,
+      "failed": 0,
+      "passRate": 100.0
+    },
+    {
+      "check": "Items add up to the order",
+      "rule": "sum of line net_sales = order net_sales",
+      "passed": 138116,
+      "failed": 0,
+      "passRate": 100.0
+    }
+  ],
+  "outliers": [
+    {
+      "column": "net_sales",
+      "q1": 448.2,
+      "q3": 1744.5825,
+      "lower": -1496.37375,
+      "upper": 3689.15625,
+      "count": 6435,
+      "pct": 4.659127110544759
+    },
+    {
+      "column": "quantity",
+      "q1": 3.0,
+      "q3": 8.0,
+      "lower": -4.5,
+      "upper": 15.5,
+      "count": 1197,
+      "pct": 0.866662805178256
+    },
+    {
+      "column": "discount_amount",
+      "q1": 26.3275,
+      "q3": 277.125,
+      "lower": -349.86875000000003,
+      "upper": 653.32125,
+      "count": 12962,
+      "pct": 9.38486489617423
+    },
+    {
+      "column": "profit",
+      "q1": 190.7575,
+      "q3": 752.845,
+      "lower": -652.3737500000002,
+      "upper": 1595.9762500000002,
+      "count": 6514,
+      "pct": 4.7163254076283705
+    },
+    {
+      "column": "shipping_cost",
+      "q1": 9.82,
+      "q3": 30.75,
+      "lower": -21.575,
+      "upper": 62.144999999999996,
+      "count": 3227,
+      "pct": 2.336441831503953
+    }
+  ],
+  "tables": {
+    "orders": {
+      "raw": {
+        "rows": 138116,
+        "columns": 46,
+        "missingCells": 573828,
+        "missingPct": 9.031916460895504,
+        "duplicateRows": 0
+      },
+      "clean": {
+        "rows": 138116,
+        "columns": 57,
+        "missingCells": 98228,
+        "missingPct": 1.2477180381809747,
+        "duplicateRows": 0
+      }
+    },
+    "order_items": {
+      "raw": {
+        "rows": 397569,
+        "columns": 12,
+        "missingCells": 0,
+        "missingPct": 0.0,
+        "duplicateRows": 0
+      },
+      "clean": {
+        "rows": 365978,
+        "columns": 25,
+        "missingCells": 65069,
+        "missingPct": 0.7111793605080087,
+        "duplicateRows": 0
+      }
+    },
+    "customers": {
+      "raw": {
+        "rows": 25000,
+        "columns": 11,
+        "missingCells": 0,
+        "missingPct": 0.0,
+        "duplicateRows": 0
+      },
+      "clean": {
+        "rows": 25000,
+        "columns": 8,
+        "missingCells": 0,
+        "missingPct": 0.0,
+        "duplicateRows": 0
+      }
+    },
+    "products": {
+      "raw": {
+        "rows": 1175,
+        "columns": 9,
+        "missingCells": 0,
+        "missingPct": 0.0,
+        "duplicateRows": 0
+      },
+      "clean": {
+        "rows": 1175,
+        "columns": 9,
+        "missingCells": 0,
+        "missingPct": 0.0,
+        "duplicateRows": 0
+      }
+    }
+  },
+  "files": {
+    "orders": {
+      "csvMB": 48.714342,
+      "parquetMB": 8.484823
+    },
+    "order_items": {
+      "csvMB": 37.490492,
+      "parquetMB": 13.795878
+    },
+    "customers": {
+      "csvMB": 2.228573,
+      "parquetMB": 0.184992
+    },
+    "products": {
+      "csvMB": 0.154728,
+      "parquetMB": 0.043441
+    }
+  },
+  "piiRemoved": [
+    "customer_city",
+    "customer_name",
+    "customer_postal_code",
+    "customer_review"
+  ],
+  "seconds": {
+    "readCsv": 1.52,
+    "total": 23.13
+  }
+}
