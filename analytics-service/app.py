@@ -108,6 +108,27 @@ def create_app() -> Flask:
         ds = get_dataset()
         return ok({"status": "ok", "orders": len(ds.orders), "dataSource": ds.source})
 
+    # ---------- LLM (OpenRouter) ----------
+    @app.get("/ai/llm/status")
+    def llm_status():
+        """Which models are configured and whether a key is set. Makes no network call."""
+        from ai import openrouter_client as llm
+        return ok({"configured": llm.is_configured(), "models": Config.LLM_MODELS, "reasoning": Config.LLM_REASONING})
+
+    @app.post("/ai/llm/ping")
+    def llm_ping():
+        """Send one short test question to the LLM and report the model, time and tokens."""
+        from ai import openrouter_client as llm
+        try:
+            r = llm.chat([{"role": "user", "content": "Reply with exactly: ECommerceLens AI is online."}], max_tokens=256)
+        except llm.NotConfigured as e:
+            raise ApiError(503, "llm_not_configured", str(e)) from e
+        except llm.LLMError as e:
+            raise ApiError(502, f"llm_{e.code}", str(e), e.attempts) from e
+        return ok({"reply": r.text, "model": r.model, "latencyMs": r.latency_ms,
+                   "tokens": {"prompt": r.prompt_tokens, "completion": r.completion_tokens}, "attempts": r.attempts})
+
+
     @app.get("/meta")
     def meta():
         ds = get_dataset()
