@@ -65,6 +65,17 @@ class NumpyJSON(DefaultJSONProvider):
         return DefaultJSONProvider.default(o)
 
 
+_static_cache: dict[tuple[str, int], object] = {}
+
+
+def _cached(name: str, build):
+    """Results that depend only on the loaded dataset (quality, profile, schema) are built once."""
+    key = (name, id(get_dataset()))
+    if key not in _static_cache:
+        _static_cache[key] = build()
+    return _static_cache[key]
+
+
 def create_app() -> Flask:
     app = Flask(__name__)
     app.json = NumpyJSON(app)
@@ -106,7 +117,7 @@ def create_app() -> Flask:
     @app.get("/health")
     def health():
         ds = get_dataset()
-        return ok({"status": "ok", "orders": len(ds.orders), "dataSource": ds.source})
+        return ok({"status": "ok", "orders": len(ds.orders), "dataSource": ds.source, "minDate": ds.min_date, "maxDate": ds.max_date})
 
     # ---------- LLM (OpenRouter) ----------
     @app.get("/ai/llm/status")
@@ -216,8 +227,51 @@ def create_app() -> Flask:
 
     @app.get("/data/quality")
     def quality():
+        """Data quality card: completeness, duplicates, IQR outliers, rule checks, cleaning steps."""
+        from data.profiler import quality_report
+        return ok(_cached("quality", quality_report))
+
+    @app.get("/data/profile")
+    def profile_orders():
+        """Per-column profile of the orders table (missing %, distinct values, stats, IQR outliers)."""
         from data.profiler import profile_frame
-        return ok(profile_frame(get_dataset().orders))
+        o = get_dataset().orders
+        return ok(_cached("profile", lambda: profile_frame(o[[c for c in o.columns if not c.startswith(("is_outlier_", "check_"))]])))
+
+    @app.get("/data/schema")
+    def inspect():
+        """Schema inspection as JSON: names, types, unique and null counts, sample values."""
+        from data.schema import inspect_schema
+        table = request.args.get("table", "orders")
+        if table not in ("orders", "order_items", "customers", "products"):
+            raise ApiError(400, "invalid_request", "table must be orders, order_items, customers or products")
+        ds = get_dataset()
+        df = {"orders": ds.orders, "order_items": ds.items, "customers": ds.customers, "products": ds.products}[table]
+        if df is None:
+            raise ApiError(404, "not_available", "order_items exists only in the real dataset.")
+        return ok(_cached(f"schema:{table}", lambda: inspect_schema(df, table=table)))
+
+    @app.post("/data/query/groupby")
+    def query_groupby():
+        """Query mode 1: group-by with several aggregations per column."""
+        from data.query_engine import GroupByQuery, QueryError, run_groupby
+        q = parse(GroupByQuery, request.get_json(silent=True) or {})
+        try:
+            df, info = run_groupby(q)
+        except QueryError as e:
+            raise ApiError(400, "invalid_query", str(e)) from e
+        return ok({"rows": df.to_dict(orient="records"), "columns": list(df.columns), "info": info})
+
+    @app.post("/data/query/filter")
+    def query_filter():
+        """Query mode 2: rows matching the filters."""
+        from data.query_engine import FilterQuery, QueryError, run_filter
+        q = parse(FilterQuery, request.get_json(silent=True) or {})
+        try:
+            df, info = run_filter(q)
+        except QueryError as e:
+            raise ApiError(400, "invalid_query", str(e)) from e
+        return ok({"rows": df.to_dict(orient="records"), "columns": list(df.columns), "info": info})
 
     @app.post("/data/profile")
     def profile_upload():

@@ -1,0 +1,55 @@
+{
+  "rows": {
+    "orders": 138116,
+    "order_items": 365978
+  },
+  "storage": {
+    "csv": {
+      "file": "ecommerce_sales_customer_analytics_150k.csv",
+      "mb": 48.7,
+      "loadMs": 1291.8
+    },
+    "parquet": {
+      "file": "orders.parquet",
+      "mb": 8.5,
+      "loadMs": 198.3
+    }
+  },
+  "queries": [
+    {
+      "query": "Group-by: net sales sum/mean/max by region",
+      "medianMs": 57.5,
+      "rowsScanned": 138116,
+      "rowsMatched": 138116,
+      "under500ms": true
+    },
+    {
+      "query": "Group-by: 2 columns, 4 metrics (category \u00d7 channel, lines)",
+      "medianMs": 104.1,
+      "rowsScanned": 365978,
+      "rowsMatched": 365978,
+      "under500ms": true
+    },
+    {
+      "query": "Filtered aggregation: 2025, South, Website+App \u2192 by day",
+      "medianMs": 70.8,
+      "rowsScanned": 138116,
+      "rowsMatched": 6567,
+      "under500ms": true
+    },
+    {
+      "query": "Filtered aggregation: lines, Electronics, rating \u2265 4 \u2192 by brand",
+      "medianMs": 113.6,
+      "rowsScanned": 365978,
+      "rowsMatched": 5936,
+      "under500ms": true
+    },
+    {
+      "query": "Filter rows: orders over $10,000 in 2025, top 50",
+      "medianMs": 13.7,
+      "rowsScanned": 138116,
+      "rowsMatched": 5,
+      "under500ms": true
+    }
+  ]
+}

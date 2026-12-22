@@ -4,11 +4,14 @@ from __future__ import annotations
 from data.filters import Filters
 from data.loader import get_dataset
 
-from .common import group, scoped
+from .common import group, scoped, scoped_items
 
 
 def get_products(f: Filters, focus_category: str | None) -> dict:
     _, cur, _, _ = scoped(f)
+    items = scoped_items(f)
+    if items is not None:
+        cur = items  # one row per product line: exact revenue per category, product and brand
     ds = get_dataset()
     pmap = ds.products.set_index("product_id")
     by_cat = group(cur, "product_category")

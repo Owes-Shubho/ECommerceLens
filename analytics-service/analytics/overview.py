@@ -4,7 +4,7 @@ from __future__ import annotations
 from data.filters import Filters
 from data.loader import get_dataset
 
-from .common import auto_granularity, group, kpis, scoped, time_series, with_delta
+from .common import auto_granularity, group, kpis, scoped, scoped_items, time_series, with_delta
 from .storytelling import overview_insights
 
 
@@ -13,11 +13,13 @@ def get_overview(f: Filters) -> dict:
     k = kpis(cur)
     p = kpis(prev) if len(prev) else None
     g = auto_granularity(f)
-    by_cat = group(cur, "product_category")
+    items = scoped_items(f)
+    lines = items if items is not None else cur  # product breakdowns use order lines when available
+    by_cat = group(lines, "product_category")
     by_ch = group(cur, "sales_channel")
     by_reg = group(cur, "region")
     products = get_dataset().products.set_index("product_id")
-    top = group(cur, "product_id").head(8)
+    top = group(lines, "product_id").head(8)
     top_products = [
         {
             "product_id": r.key,

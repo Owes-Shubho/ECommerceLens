@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { FileUp, Upload } from "lucide-react";
 import { Alert, Button, DataTable, StatusPill, type Column } from "@/components/ui";
+import { DataQualityCard } from "@/components/DataQualityCard";
 import { Panel } from "@/components/Panel";
 import { REAL_DATASET } from "@/data/catalog";
 import { int, pct } from "@/lib/format";
@@ -98,9 +99,11 @@ export default function DatasetsPage() {
 
   return (
     <>
-      <Alert tone="neutral" title="The app is running on demo data">
-        The pages use a generated sample shaped exactly like your dataset. The real files below get loaded into DuckDB in Phase 2; nothing is uploaded to a server from this page.
+      <Alert tone="neutral" title="Dashboard pages still show the demo sample">
+        The analytics service now runs on your cleaned real dataset (the quality report below comes from it). The dashboard pages switch from the browser demo to the service in a later step. Nothing is uploaded to a server from this page.
       </Alert>
+
+      <DataQualityCard />
 
       <div className="grid gap-space-3">
         <h2 className="text-heading text-ink">Source files · {REAL_DATASET.dateRange}</h2>

@@ -31,7 +31,7 @@ def detect(t: list[str], y: np.ndarray, window: int = 28, threshold: float = 3.0
 
 def driver(day: str, direction: str, category: str, channel: str) -> str:
     """The sales channel whose share of the day moved most against the 28 days before."""
-    o = get_dataset().orders
+    o = get_dataset().orders[["order_date", "sales_channel", "product_category"]]  # only what is needed: no copy of 57 columns
     m = np.ones(len(o), dtype=bool)
     if category != ALL:
         m &= (o["product_category"] == category).to_numpy()

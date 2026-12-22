@@ -12,8 +12,11 @@ from data.loader import get_dataset
 def kpis(df: pd.DataFrame) -> dict:
     n = len(df)
     status = df["order_status"]
-    shipped = df[status != "Cancelled"]
-    realised = int(status.isin(["Completed", "Pending"]).sum())
+    # Delivered orders have a delivery outcome; cancelled, pending and returned ones do not.
+    shipped = df[df["delivery_status"].isin(DELIVERED)]
+    # Orders that carry revenue. Real data keeps net sales on every order (as the publisher's totals do);
+    # the demo sample sets cancelled and returned orders to zero.
+    realised = int((df["net_sales"] > 0).sum())
     rated = df["customer_rating"].dropna()
     net = float(df["net_sales"].sum())
     return {
@@ -32,6 +35,9 @@ def kpis(df: pd.DataFrame) -> dict:
         "avgDeliveryDays": float(shipped["delivery_days"].mean()) if len(shipped) else 0.0,
         "repeatRate": float(df["is_repeat_customer"].sum()) / (n or 1) * 100,
     }
+
+
+DELIVERED = ("Early", "On Time", "Delayed")
 
 
 def pct_change(cur: float, prev: float | None) -> float | None:
@@ -93,6 +99,17 @@ def scoped(f: Filters) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Period
     cur = in_range(dims, period.from_, period.to)
     prev = in_range(dims, *period.prev) if period.prev else dims.iloc[0:0]
     return dims, cur, prev, period
+
+
+def scoped_items(f: Filters) -> pd.DataFrame | None:
+    """Product lines in the current period matching the filters (real data only, else None).
+    Category, subcategory, brand and product breakdowns use lines, so an order with products
+    from three categories counts towards all three without double counting its revenue."""
+    ds = get_dataset()
+    if ds.items is None:
+        return None
+    period = period_for(f.range, ds.min_date, ds.max_date)
+    return in_range(match_dims(ds.items, f), period.from_, period.to)
 
 
 def records(df: pd.DataFrame, cols: dict[str, str | Callable[[pd.Series], pd.Series]]) -> list[dict]:

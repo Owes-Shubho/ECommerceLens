@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from data.filters import Filters
 
-from .common import kpis, scoped, with_delta
+from .common import DELIVERED, kpis, scoped, with_delta
 
 STATUSES = ["Early", "On Time", "Delayed"]
 
@@ -12,7 +12,7 @@ def get_operations(f: Filters) -> dict:
     _, cur, prev, period = scoped(f)
     k = kpis(cur)
     p = kpis(prev) if len(prev) else None
-    shipped = cur[cur["order_status"] != "Cancelled"]
+    shipped = cur[cur["delivery_status"].isin(DELIVERED)]  # orders with a delivery outcome
     by_ship = []
     for m in ["Same Day", "Express", "Standard", "Economy"]:
         os_ = shipped[shipped["shipping_method"] == m]

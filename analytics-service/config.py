@@ -2,16 +2,23 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
+# Project root (the folder that holds data/, frontend/ and analytics-service/).
+_ROOT = Path(__file__).resolve().parents[1]
+
 
 class Config:
     PORT = int(os.getenv("ANALYTICS_PORT", "5001"))
-    # "demo" = generated dataset identical to the frontend's. "csv" arrives with the data layer (Phase 2).
-    DATA_SOURCE = os.getenv("DATA_SOURCE", "demo")
+    # auto = the cleaned Parquet files in data/processed when they exist, otherwise demo data.
+    # parquet = real data only (fails if not built). demo = generated sample identical to the frontend's.
+    DATA_SOURCE = os.getenv("DATA_SOURCE", "auto").strip().lower()
+    RAW_DIR = os.getenv("RAW_DIR", str(_ROOT / "data" / "raw"))
+    PROCESSED_DIR = os.getenv("PROCESSED_DIR", str(_ROOT / "data" / "processed"))
     CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:4000").split(",") if o.strip()]
     # Guardrail limits for executing query plans.
     MAX_RESULT_ROWS = int(os.getenv("MAX_RESULT_ROWS", "500"))
